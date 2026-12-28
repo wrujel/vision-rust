@@ -2,6 +2,7 @@
   import { LOOKS, MARKER, megabytes, WORDS } from "../lib/engine/models";
   import type { Status } from "../lib/engine/helper";
   import type { Session } from "../lib/session.svelte";
+  import RemoveButton from "./RemoveButton.svelte";
 
   let { session }: { session: Session } = $props();
   let text = $state("");
@@ -72,9 +73,7 @@
           {#if session.marks.marks.has(label) && session.marks.status.state === "ready" && !session.marks.inSight.has(label)}
             <span class="quiet">not in sight</span>
           {/if}
-          <button type="button" class="word" aria-label="Stop looking for {name}" onclick={() => remove(label)}>
-            Remove
-          </button>
+          <RemoveButton what={name} onclick={() => remove(label)} />
         </li>
       {/each}
     </ul>

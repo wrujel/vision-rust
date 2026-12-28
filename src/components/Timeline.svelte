@@ -18,6 +18,7 @@
   import { clock, ticks } from "../lib/time";
   import { follow, type View } from "../lib/view";
   import Kinds from "./Kinds.svelte";
+  import PatternActions from "./PatternActions.svelte";
 
   let { session }: { session: Session } = $props();
 
@@ -218,17 +219,7 @@
             {:else}
               <span class="count">{count?.there ?? 0} {count?.there === 1 ? "time" : "times"}</span>
             {/if}
-            {#if pattern.kind === "crosses" || ("area" in pattern && pattern.area.length > 0)}
-              <button
-                type="button"
-                class="word"
-                aria-pressed={pattern.id === session.selected}
-                onclick={() => (session.selected = session.selected === pattern.id ? null : pattern.id)}
-              >
-                {session.selected === pattern.id ? "Done" : "Move"}
-              </button>
-            {/if}
-            <button type="button" class="word" onclick={() => session.removePattern(pattern.id)}>Remove</button>
+            <PatternActions {session} {pattern} />
           </span>
         </li>
       {/each}

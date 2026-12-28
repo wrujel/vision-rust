@@ -68,6 +68,11 @@
     background: var(--sheet);
   }
 
+  /* The list cuts off whatever sticks out of a row. */
+  button:focus-visible {
+    outline-offset: -3px;
+  }
+
   .time {
     font-weight: 650;
   }

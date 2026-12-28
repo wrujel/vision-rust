@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { countDrawn, holdUp, replaceDetector, useDetector, useStandIns } from "./stand-ins";
 
 test.beforeEach(async ({ page }) => {
@@ -31,10 +31,89 @@ test("a pattern added later counts what already went by", async ({ page }) => {
   await expect(page.locator(".pattern .count")).toHaveText(/[1-9]/);
 });
 
+test("a pattern is put together in one row, which only breaks where there is no room", async ({ page }) => {
+  const button = page.getByRole("button", { name: "Add this pattern" });
+  const verb = page.getByRole("combobox", { name: "Does what" });
+  const top = async (thing: Locator) => (await thing.boundingBox())!.y;
+  await expect(button).toBeVisible();
+  expect(await top(button)).toBeCloseTo(await top(verb), 0);
+  // What happens to the pictures can be read without scrolling.
+  await expect(page.getByText("dropped right away")).toBeInViewport({ ratio: 1 });
+
+  await page.setViewportSize({ width: 1024, height: 700 });
+  expect(await top(button)).toBeGreaterThan((await top(verb)) + 30);
+  await expect(page.getByText("dropped right away")).toBeInViewport({ ratio: 1 });
+});
+
+test("the list of things is all in sight and marks what the video shows", async ({ page }) => {
+  await expect(page.locator(".kind")).toHaveText(["cars", "dogs"], { timeout: 15_000 });
+  const things = page.getByRole("combobox", { name: "Who or what" });
+  await things.click();
+  const option = (name: string) => page.getByRole("option", { name, exact: true });
+  for (const name of ["anything", "a car", "a toothbrush"]) await expect(option(name)).toBeInViewport({ ratio: 1 });
+  const lineOf = (name: string) => option(name).evaluate((node) => getComputedStyle(node, "::before").backgroundColor);
+  const none = await lineOf("a bus");
+  expect(await lineOf("a car")).not.toBe(none);
+  expect(await lineOf("a dog")).not.toBe(await lineOf("a car"));
+
+  await option("a dog").click();
+  await expect(option("a dog")).toBeHidden();
+  await expect(things).toHaveValue("18");
+  // Mouse and keyboard share one row, and typing finds a name without its article.
+  await things.press("Enter");
+  await option("a bus").hover();
+  await page.keyboard.press("ArrowDown");
+  await expect(option("a motorcycle")).toBeFocused();
+  await page.keyboard.type("bic");
+  await expect(option("a bicycle")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(things).toHaveValue("2");
+});
+
+test("a pattern can be removed right where it was added", async ({ page }) => {
+  const form = page.locator("form", { hasText: "Tell me when" });
+  await page.getByRole("combobox", { name: "Does what" }).selectOption({ label: "stays" });
+  await form.getByRole("button", { name: "Add this pattern" }).click();
+  await expect(form.getByRole("listitem")).toHaveCount(2);
+  await form.getByRole("button", { name: "Remove: Vehicles staying 10 seconds or longer" }).click();
+  await expect(form.getByRole("listitem")).toContainText("Vehicles crossing the line");
+  await form.getByRole("button", { name: /^Remove/ }).click();
+  await expect(form.getByRole("listitem")).toHaveCount(0);
+  await expect(page.locator(".pattern")).toHaveCount(0);
+});
+
+test("nothing cuts off the ring around what has the focus", async ({ page }) => {
+  await expect(page.getByLabel("What happened").getByRole("button").first()).toBeVisible({ timeout: 15_000 });
+  await page.locator("video").evaluate((video: HTMLVideoElement) => video.pause());
+  const cut = await page.evaluate(() => {
+    const names: string[] = [];
+    for (const node of document.querySelectorAll<HTMLElement>("a[href], button:enabled, input:enabled, select")) {
+      if (!node.checkVisibility()) continue;
+      node.focus({ focusVisible: true } as FocusOptions);
+      const style = getComputedStyle(node);
+      if (document.activeElement !== node || style.opacity === "0") continue;
+      const reach = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+      const box = node.getBoundingClientRect();
+      for (let around = node.parentElement; around; around = around.parentElement) {
+        if (getComputedStyle(around).overflowX === "visible") continue;
+        const edge = around.getBoundingClientRect();
+        const isCut =
+          box.left - reach < edge.left - 1 ||
+          box.right + reach > edge.right + 1 ||
+          box.top - reach < edge.top - 1 ||
+          box.bottom + reach > edge.bottom + 1;
+        if (isCut) names.push((node.ariaLabel ?? node.textContent!.trim()) || node.id);
+      }
+    }
+    return names;
+  });
+  expect(cut).toEqual([]);
+});
+
 test("a line can be moved with the keyboard, and the count follows", async ({ page }) => {
   await expect(page.locator(".pattern .count")).toHaveText(/[1-9]/, { timeout: 15_000 });
   await page.locator("video").evaluate((video: HTMLVideoElement) => video.pause());
-  await page.getByRole("button", { name: "Move", exact: true }).click();
+  await page.locator(timeline).getByRole("button", { name: /^Move/ }).click();
   for (const name of ["First end of the line", "Second end of the line"]) {
     const handle = page.getByRole("button", { name });
     await handle.focus();

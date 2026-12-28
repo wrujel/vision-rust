@@ -1,8 +1,10 @@
 <script lang="ts">
   import type { Rule, Spot } from "../lib/core/types";
+  import { easyList } from "../lib/easy-list";
   import { ANIMALS, NAME_GROUPS, VEHICLES, withArticle } from "../lib/names";
-  import { KINDS, type Kind } from "../lib/patterns";
+  import { describe, KINDS, type Kind } from "../lib/patterns";
   import type { Session } from "../lib/session.svelte";
+  import PatternActions from "./PatternActions.svelte";
 
   let { session }: { session: Session } = $props();
 
@@ -12,6 +14,10 @@
   let seconds = $state(10);
   let moreThan = $state(3);
   let inArea = $state(false);
+
+  /** The colours of everything found in the video so far, as in the timeline. */
+  const seen = $derived(new Map(session.report.kinds.map((label) => [label, session.inkOf(label)])));
+  const inkFor = (label: number) => (seen.has(label) ? `var(--ink-${(seen.get(label)! % 8) + 1})` : undefined);
 
   const labelsOf = (choice: string): number[] =>
     choice === "" ? [] : choice === "vehicles" ? [...VEHICLES] : choice === "animals" ? [...ANIMALS] : [Number(choice)];
@@ -54,14 +60,14 @@
   {#if session.ownNames.size > 0}
     <optgroup label="Yours">
       {#each session.ownNames as [label, name] (label)}
-        <option value={String(label)}>{name}</option>
+        <option value={String(label)} style:--seen={inkFor(label)}>{name}</option>
       {/each}
     </optgroup>
   {/if}
   {#each NAME_GROUPS as { group, labels } (group)}
     <optgroup label={group}>
       {#each labels as label (label)}
-        <option value={String(label)}>{withArticle(label)}</option>
+        <option value={String(label)} style:--seen={inkFor(label)}>{withArticle(label)}</option>
       {/each}
     </optgroup>
   {/each}
@@ -72,11 +78,11 @@
   <div class="sentence">
     <label>
       <span class="hidden-label">Who or what</span>
-      <select class="field" bind:value={who}>{@render names()}</select>
+      <select {@attach easyList} class="field things" bind:value={who}>{@render names()}</select>
     </label>
     <label>
       <span class="hidden-label">Does what</span>
-      <select class="field" bind:value={kind}>
+      <select {@attach easyList} class="field" bind:value={kind}>
         {#each Object.entries(KINDS) as [value, { verb }] (value)}
           <option {value}>{verb}</option>
         {/each}
@@ -89,28 +95,38 @@
     {:else if kind === "meets"}
       <label>
         <span class="hidden-label">What it touches</span>
-        <select class="field" bind:value={other}>{@render names()}</select>
+        <select {@attach easyList} class="field things" bind:value={other}>{@render names()}</select>
       </label>
     {/if}
     {#if KINDS[kind].anywhere}
       <label>
         <span class="hidden-label">Where</span>
-        <select class="field" bind:value={inArea}>
+        <select {@attach easyList} class="field" bind:value={inArea}>
           <option value={false}>anywhere in the picture</option>
           <option value={true}>in an area I draw</option>
         </select>
       </label>
     {/if}
+    <button type="submit" class="solid">Add this pattern</button>
   </div>
-  <button type="submit" class="solid">Add this pattern</button>
-  <p>It also counts what has already gone by.</p>
+  {#if session.patterns.length > 0}
+    <ul>
+      {#each session.patterns as pattern (pattern.id)}
+        <li>
+          <span>{describe(pattern, session.ownNames)}</span>
+          <PatternActions {session} {pattern} />
+        </li>
+      {/each}
+    </ul>
+  {:else}
+    <p>It also counts what has already gone by.</p>
+  {/if}
 </form>
 
 <style>
   form {
     display: grid;
     gap: 0.625rem;
-    justify-items: start;
   }
 
   .sentence {
@@ -120,12 +136,23 @@
     align-items: center;
   }
 
-  select {
-    max-width: 100%;
-  }
-
   .number {
     width: 4.25rem;
+  }
+
+  ul {
+    display: grid;
+    gap: 0.25rem;
+  }
+
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.75rem;
+  }
+
+  li span {
+    font-weight: 600;
   }
 
   p {

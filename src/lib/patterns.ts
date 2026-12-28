@@ -29,6 +29,9 @@ export function spotsOf(pattern: Pattern): { spot: Spot; label: string }[] {
   return "area" in pattern ? pattern.area.map((spot, i) => ({ spot, label: `Corner ${i + 1} of the area` })) : [];
 }
 
+/** Whether it has a place in the picture that the viewer can change. */
+export const canMove = (pattern: Pattern) => spotsOf(pattern).length > 0;
+
 export function moveSpot(pattern: Pattern, index: number, spot: Spot): Pattern {
   if (pattern.kind === "crosses") return { ...pattern, [index === 0 ? "from" : "to"]: spot };
   if (!("area" in pattern)) return pattern;

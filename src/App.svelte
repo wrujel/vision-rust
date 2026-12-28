@@ -74,24 +74,25 @@
         <Happenings {session} />
         <Running {session} />
       </div>
-      <footer>
-        <p>
-          Each picture is looked at on your computer and dropped right away. Only names, places and times are kept,
-          until you close this page.
-        </p>
-        {#if session.source?.kind === "sample"}
-          <p>
-            Sample:
-            <a href="https://commons.wikimedia.org/wiki/File:DiagonalCrosswalkYongeDundas.webm">
-              Diagonal crosswalk at Yonge and Dundas
-            </a>
-            by Raysonho, public domain (CC0).
-          </p>
-        {/if}
-      </footer>
     </div>
   </div>
 </main>
+
+<footer hidden={isLarge}>
+  <p>
+    Each picture is looked at on your computer and dropped right away. Only names, places and times are kept, until you
+    close this page.
+  </p>
+  {#if session.source?.kind === "sample"}
+    <p>
+      Sample:
+      <a href="https://commons.wikimedia.org/wiki/File:DiagonalCrosswalkYongeDundas.webm">
+        Diagonal crosswalk at Yonge and Dundas
+      </a>
+      by Raysonho, public domain (CC0).
+    </p>
+  {/if}
+</footer>
 
 <style>
   [hidden] {
@@ -133,9 +134,15 @@
     min-width: 0;
   }
 
+  /* The small print along the lower edge, as on a printed chart. */
   footer {
-    display: grid;
-    gap: 0.25rem;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 2rem;
+    margin: 0 1.25rem;
+    padding-block: 0.3125rem;
+    border-top: 1px solid var(--rule);
     font-size: 0.8125rem;
     color: var(--soft);
   }
@@ -159,7 +166,7 @@
   @media (min-width: 901px) and (min-height: 560px) {
     :global(#app) {
       display: grid;
-      grid-template-rows: auto minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr) auto;
       height: 100dvh;
     }
 
@@ -168,10 +175,16 @@
       container-type: size;
     }
 
+    footer {
+      grid-row: 3;
+    }
+
     .desk {
       --time: max(10.5rem, 27cqh);
       --tall: calc(100cqh - var(--time) - 3.75rem);
       --rows: 5;
+      /* Parts that scroll cut off what sticks out. So much room keeps the ring around a focused field whole. */
+      --ring: 0.375rem;
 
       grid-template-columns: clamp(24rem, var(--tall) * var(--shape), 64cqw) minmax(0, 1fr);
       grid-template-rows: auto minmax(0, 1fr);
@@ -184,6 +197,8 @@
       position: relative;
       grid-area: 2 / 1 / auto / -1;
       overflow: auto;
+      margin-inline: calc(-1 * var(--ring));
+      padding: 0 var(--ring) var(--ring);
     }
 
     .side {
@@ -192,17 +207,21 @@
       align-content: flex-start;
       gap: 1.25rem 1.5rem;
       overflow: auto;
+      margin: calc(-1 * var(--ring));
+      padding: var(--ring);
       /* As high as the picture beside it, whatever stands in it. */
       height: 0;
-      min-height: 100%;
+      min-height: calc(100% + 2 * var(--ring));
     }
 
+    /* Side by side only where both have enough room: each form fits into one row, and so does the table. */
     .side > div {
-      flex: 1 1 16rem;
+      flex: 1 1 17rem;
     }
 
-    footer {
-      flex-basis: 100%;
+    .side > div:first-child {
+      flex: 3 1 26.5rem;
+      max-width: 42rem;
     }
 
     /* A very wide window has room for the timeline beside the picture. */
@@ -210,7 +229,7 @@
       .desk {
         --tall: calc(100cqh - 3.25rem);
 
-        grid-template-columns: calc(var(--tall) * var(--shape)) minmax(0, 1fr) 24rem;
+        grid-template-columns: calc(var(--tall) * var(--shape)) minmax(0, 1fr) 27rem;
         grid-template-rows: minmax(0, 1fr);
       }
 
