@@ -1,0 +1,54 @@
+import { GRID } from "./protocol";
+
+/** Splits interleaved red, green, blue, alpha bytes into three planes of 0 to 1. */
+export function toPlanes(pixels: Uint8ClampedArray, planes: Float32Array): void {
+  const count = planes.length / 3;
+  for (let i = 0, p = 0; i < count; i++, p += 4) {
+    planes[i] = pixels[p]! / 255;
+    planes[i + count] = pixels[p + 1]! / 255;
+    planes[i + 2 * count] = pixels[p + 2]! / 255;
+  }
+}
+
+/** Averages the planes into the small colour grid, looking at every second pixel. */
+export function toGrid(planes: Float32Array, size: number): Float32Array<ArrayBuffer> {
+  const grid = new Float32Array(GRID.columns * GRID.rows * 3);
+  const [w, h, plane] = [size / GRID.columns, size / GRID.rows, size * size];
+  const share = 4 / (w * h);
+  for (let y = 0; y < size; y += 2) {
+    const row = Math.floor(y / h) * GRID.columns;
+    for (let x = 0; x < size; x += 2) {
+      const cell = (row + Math.floor(x / w)) * 3;
+      const i = y * size + x;
+      grid[cell]! += planes[i]! * share;
+      grid[cell + 1]! += planes[i + plane]! * share;
+      grid[cell + 2]! += planes[i + 2 * plane]! * share;
+    }
+  }
+  return grid;
+}
+
+/** Does with a canvas what `GraphicsPreparer` does on the graphics card. */
+export class ProcessorPreparer {
+  readonly planes: Float32Array<ArrayBuffer>;
+  readonly #size: number;
+  readonly #canvas: OffscreenCanvasRenderingContext2D;
+
+  constructor(size: number) {
+    this.#size = size;
+    this.planes = new Float32Array(3 * size * size);
+    const canvas = new OffscreenCanvas(size, size).getContext("2d", { willReadFrequently: true, alpha: false });
+    if (!canvas) throw new Error("This browser cannot read video frames in the background.");
+    this.#canvas = canvas;
+  }
+
+  /** Fills `planes` from the frame. */
+  prepare(frame: VideoFrame): void {
+    this.#canvas.drawImage(frame, 0, 0, this.#size, this.#size);
+    toPlanes(this.#canvas.getImageData(0, 0, this.#size, this.#size).data, this.planes);
+  }
+
+  readGrid(): Float32Array<ArrayBuffer> {
+    return toGrid(this.planes, this.#size);
+  }
+}

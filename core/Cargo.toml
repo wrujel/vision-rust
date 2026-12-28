@@ -1,0 +1,28 @@
+[package]
+name = "sidesight-core"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "Follows detected things through a video, checks patterns and keeps the timeline. Compiles to WebAssembly."
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

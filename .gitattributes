@@ -1,0 +1,2 @@
+# The formatter expects these line endings everywhere, also on Windows.
+* text=auto eol=lf

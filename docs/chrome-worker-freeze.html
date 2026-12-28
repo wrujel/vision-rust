@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>WebGPU in a worker freezes the page</title>
+  </head>
+  <body>
+    <p>Rounds: <b id="rounds">0</b></p>
+    <p>
+      With <code>--enable-features=WebGPUMultithreadDawnWireOnWorkers</code> this number stops within about a minute,
+      and the whole page stops with it. Without the feature it goes on forever.
+    </p>
+    <script>
+      // Hands in small copies and reads two results back, over and over, much like a model that runs on WebGPU.
+      const code = `
+        const adapter = await navigator.gpu.requestAdapter();
+        const device = await adapter.requestDevice();
+        const { MAP_READ, COPY_SRC, COPY_DST } = GPUBufferUsage;
+        const buffer = (usage) => device.createBuffer({ size: 256, usage });
+        const source = buffer(COPY_SRC), target = buffer(COPY_DST);
+        const [first, second] = [buffer(MAP_READ | COPY_DST), buffer(MAP_READ | COPY_DST)];
+        const copyTo = (to) => {
+          const encoder = device.createCommandEncoder();
+          encoder.copyBufferToBuffer(source, 0, to, 0, 256);
+          device.queue.submit([encoder.finish()]);
+        };
+        const work = () => { for (let i = 0; i < 3; i++) copyTo(target); };
+        for (let rounds = 1; ; rounds++) {
+          work();
+          copyTo(first);
+          copyTo(second);
+          const results = [first.mapAsync(GPUMapMode.READ), second.mapAsync(GPUMapMode.READ)];
+          work();
+          await results[0];
+          first.unmap();
+          work();
+          await results[1];
+          second.unmap();
+          if (rounds % 100 === 0) postMessage(rounds);
+          await new Promise((resolve) => setTimeout(resolve));
+        }`;
+      const worker = new Worker(URL.createObjectURL(new Blob([code], { type: "text/javascript" })), { type: "module" });
+      worker.onmessage = ({ data }) => (document.querySelector("#rounds").textContent = data);
+      worker.onerror = ({ message }) => (document.querySelector("#rounds").textContent = message);
+    </script>
+  </body>
+</html>

@@ -1,0 +1,5 @@
+dist
+core/target
+test-results
+playwright-report
+bun.lock
