@@ -283,7 +283,7 @@ Distributed under the Apache License 2.0. See [LICENSE](/LICENSE) for details.
 [demo-link]: https://vision-rust-eta.vercel.app
 [status]: https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwrujel%2Fmonitor-repos%2Fmain%2Fdata%2Fvision-rust.json
 [status-link]: https://github.com/wrujel/monitor-repos
-[deploy]: https://img.shields.io/github/deployments/wrujel/vision-rust/production?style=for-the-badge&label=Deploy
+[deploy]: https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwrujel%2Fmonitor-repos%2Fmain%2Fdata%2Fvision-rust_deploy.json
 [tests]: https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwrujel%2Fmonitor-tests%2Fmain%2Fdata%2Fvision-rust.json
 [tests-link]: https://github.com/wrujel/monitor-tests
 [svelte]: https://img.shields.io/badge/Svelte-FF3E00?style=for-the-badge&logo=svelte&logoColor=white
