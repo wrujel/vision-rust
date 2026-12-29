@@ -1,8 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   candidates,
   chooseDetector,
   hasGraphicsCard,
+  startDetector,
   usualTime,
   type Choice,
   type Running,
@@ -69,6 +70,26 @@ describe("Helper", () => {
     worker.say({ type: "failed", message: "gone" });
     expect(helper.wantsFrame).toBe(false);
     expect(statuses.at(-1)).toEqual({ state: "failed", message: "gone" });
+  });
+
+  it("notices when the model crashes, with or without a reason", () => {
+    const { worker, helper, statuses } = setUp();
+    worker.say({ type: "ready", backend: "graphics", card: "", milliseconds: 20 });
+    const crash = (message: string) => worker.dispatchEvent(Object.assign(new Event("error"), { message }));
+    crash("out of memory");
+    crash("");
+    expect(helper.wantsFrame).toBe(false);
+    expect(statuses.slice(-2)).toEqual([
+      { state: "failed", message: "out of memory" },
+      { state: "failed", message: "The model stopped unexpectedly." },
+    ]);
+  });
+
+  it("ends the model when it is stopped", () => {
+    const { worker, helper } = setUp();
+    worker.say({ type: "ready", backend: "graphics", card: "", milliseconds: 20 });
+    helper.stop();
+    expect([worker.isStopped, helper.wantsFrame]).toEqual([true, false]);
   });
 });
 
@@ -158,6 +179,13 @@ describe("sparing the graphics card", () => {
     expect(await show(0.1, 1210)).toBe(3);
     expect(looks).toBe(3);
   });
+
+  it("goes by the browser's clock", async () => {
+    const sparing = new Sparing<string>();
+    const still = new Float32Array([0.3]);
+    expect(await sparing.answer(still, async () => "a car")).toBe("a car");
+    expect(await sparing.answer(still, async () => "never asked")).toBeNull();
+  });
 });
 
 describe("Meter", () => {
@@ -230,6 +258,11 @@ describe("choosing a detector", () => {
     expect(again.starter.mock.calls.map(([choice]) => name(choice))).toEqual(["processor"]);
   });
 
+  it("keeps the first one when the next is even slower", async () => {
+    expect(name(await choose({ graphics: 150, processor: 400 }).result)).toBe("graphics");
+    expect(stopped).toEqual(["processor"]);
+  });
+
   it("stays with a graphics card that was quick before, because it is only busy", async () => {
     await choose({ graphics: 24, processor: 150 }).result;
     const { starter, result } = choose({ graphics: 700, processor: 150 });
@@ -270,5 +303,51 @@ describe("choosing a detector", () => {
     expect(await hasGraphicsCard(gpu(false))).toBe(true);
     expect(await hasGraphicsCard(gpu(true))).toBe(false);
     expect(await hasGraphicsCard({ requestAdapter: async () => null } as unknown as GPU)).toBe(false);
+    const refuse = async () => {
+      throw new Error("The driver is broken.");
+    };
+    expect(await hasGraphicsCard({ requestAdapter: refuse } as unknown as GPU)).toBe(false);
+  });
+});
+
+describe("starting a detector", () => {
+  const choice: Choice = { backend: "processor", exact: false };
+  let worker: FakeWorker;
+
+  beforeEach(() => {
+    worker = new FakeWorker();
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+    // A constructor that returns an object hands out that one.
+    vi.stubGlobal("Worker", function () {
+      return worker;
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("waits until it has passed the test photo, and then hands on its answers", async () => {
+    const statuses: Status[] = [];
+    const onAnswer = vi.fn();
+    const started = startDetector(choice, (status) => statuses.push(status), onAnswer);
+    expect(worker.sent).toEqual([{ type: "start", ...choice }]);
+    worker.say({ type: "preparing" });
+    worker.say({ type: "ready", backend: "processor", card: "", milliseconds: 144 });
+    const running = await started;
+    expect(running).toMatchObject({ ...choice, card: "", milliseconds: 144, usual: 144 });
+    expect(statuses).toEqual([{ state: "preparing" }, { state: "ready" }]);
+
+    const answer = { type: "answer", ticket: 1 };
+    worker.say(answer);
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith(answer, running.helper);
+  });
+
+  it("ends one that fails, and says why", async () => {
+    const started = startDetector(
+      choice,
+      () => {},
+      () => {},
+    );
+    worker.say({ type: "failed", message: "It found nothing in the test photo." });
+    await expect(started).rejects.toThrow("found nothing");
+    expect(worker.isStopped).toBe(true);
   });
 });

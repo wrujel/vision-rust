@@ -88,6 +88,14 @@ describe("the core from JavaScript", () => {
     expect(core.report().kinds).toEqual([]);
   });
 
+  it("starts from an answer of the server, and can be let go", async () => {
+    const other = await Core.load(new Response(file, { headers: { "Content-Type": "application/wasm" } }));
+    drive(other, 0, 1);
+    expect(other.peek(0.95)).toHaveLength(1);
+    expect(core.report().kinds).toEqual([]);
+    other.free();
+  });
+
   it("explains a pattern it does not understand", () => {
     expect(() => core.setPatterns([{ id: 1, labels: [], kind: "flies" } as unknown as Pattern])).toThrow(/flies/);
   });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Pattern, PatternEvent, Spot } from "../src/lib/core/types";
 import { ANIMALS, FIRST_MARKED, FIRST_WORD, listNames, nameOf, titleOf, VEHICLES, withArticle } from "../src/lib/names";
-import { describe as say, describeEvent, moveSpot, spotsOf, wayAcross } from "../src/lib/patterns";
+import { canMove, describe as say, describeEvent, moveSpot, spotsOf, wayAcross } from "../src/lib/patterns";
 import { clock, ticks } from "../src/lib/time";
 
 const none = new Map<number, string>();
@@ -18,7 +18,7 @@ const event = (changes: Partial<PatternEvent>): PatternEvent => ({
 describe("names", () => {
   it("knows one and many", () => {
     expect([nameOf(1, 1, none), nameOf(1, 2, none), nameOf(6, 3, none)]).toEqual(["person", "people", "buses"]);
-    expect(nameOf(999, 1, none)).toBe("thing");
+    expect([nameOf(999, 1, none), nameOf(999, 2, none)]).toEqual(["thing", "things"]);
     expect(nameOf(1000, 2, new Map([[1000, "yellow taxi"]]))).toBe("yellow taxi");
   });
 
@@ -83,6 +83,10 @@ describe("patterns in words", () => {
 
   it("tells what happened", () => {
     expect(describeEvent(event({ amount: -1 }), down, none, WIDE)).toBe("Car crossed, going right");
+    const door: Pattern = { id: 1, labels: [1], kind: "enters", area: [] };
+    expect(describeEvent(event({ label: 1 }), door, none, WIDE)).toBe("Person entered the area");
+    const bench: Pattern = { id: 1, labels: [1], kind: "stays", area: [], seconds: 10 };
+    expect(describeEvent(event({ label: 18 }), bench, none, WIDE)).toBe("Dog stayed 10 seconds");
     const crowd: Pattern = { id: 1, labels: [1], kind: "gathers", area: [], moreThan: 3 };
     expect(describeEvent(event({ label: 1, amount: 9 }), crowd, none, WIDE)).toBe("9 people at once");
     const touch: Pattern = { id: 1, labels: [1], kind: "meets", with: [], gap: 0 };
@@ -95,6 +99,16 @@ describe("patterns in words", () => {
     const touch: Pattern = { id: 1, labels: [], kind: "meets", with: [], gap: 0 };
     expect(spotsOf(touch)).toEqual([]);
     expect(moveSpot(touch, 0, [0, 0])).toBe(touch);
+    const area: Spot[] = [
+      [0, 0],
+      [1, 0],
+      [1, 1],
+    ];
+    const door: Pattern = { id: 1, labels: [1], kind: "enters", area };
+    expect(spotsOf(door).map(({ label }) => label)).toEqual([1, 2, 3].map((i) => `Corner ${i} of the area`));
+    expect(moveSpot(door, 1, [0.9, 0.1])).toEqual({ ...door, area: [area[0], [0.9, 0.1], area[2]] });
+    expect(moveSpot(down, 0, [0.4, 0])).toEqual({ ...down, from: [0.4, 0] });
+    expect([down, door, touch].map(canMove)).toEqual([true, true, false]);
   });
 });
 

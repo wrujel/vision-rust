@@ -1,8 +1,19 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { overlap } from "../src/lib/engine/boxes";
 import { findMistake, KNOWN } from "../src/lib/engine/check";
-import { likeness, Memory, pickAlike, readColours, Streak, toUnitLength, type Look } from "../src/lib/engine/looks";
-import { toGrid, toPlanes } from "../src/lib/engine/prepare-processor";
+import {
+  likeness,
+  LookReader,
+  Memory,
+  pickAlike,
+  readColours,
+  Streak,
+  toUnitLength,
+  type Look,
+} from "../src/lib/engine/looks";
+import { LOOKS } from "../src/lib/engine/models";
+import type { Ort } from "../src/lib/engine/ort";
+import { ProcessorPreparer, toGrid, toPlanes } from "../src/lib/engine/prepare-processor";
 import { GRID, type Box } from "../src/lib/engine/protocol";
 import { readWords } from "../src/lib/engine/read-words";
 import { bestGuesses } from "../src/lib/guesses";
@@ -72,6 +83,12 @@ describe("typed words", () => {
     expect(readWords(new Float32Array([Number.NaN]), below, 1, 1)).toEqual([]);
   });
 
+  it("does not drown in boxes for one word", () => {
+    const places = Array.from({ length: 64 }, (_, i) => [((i % 8) + 0.5) / 8, (Math.floor(i / 8) + 0.5) / 8, 0.1, 0.1]);
+    const scores = new Float32Array(64).fill(raw(0.5));
+    expect(readWords(scores, new Float32Array(places.flat()), 1, 1)).toHaveLength(40);
+  });
+
   it("measures overlap", () => {
     const box = { x: 0, y: 0, w: 1, h: 1 };
     expect(overlap(box, box)).toBe(1);
@@ -112,6 +129,15 @@ describe("finding a marked thing again", () => {
     expect(memory.looks.length).toBeLessThanOrEqual(Memory.MOST);
     expect(pickAlike(memory.looks, [look(1, 1.8)])).toEqual({ index: 0, isSure: true });
     expect(pickAlike([first], [look(1, 1.8)])).toBeNull();
+  });
+
+  it("gives up a look that says little when there are too many, but never the first", () => {
+    const first = look(1);
+    const memory = new Memory(first);
+    // Each one is somewhat like the first, and less like all the others.
+    for (let i = 1; i <= 14; i++) memory.notice(look(1, ...Array.from({ length: i }, () => 0), 0.9));
+    expect(memory.looks).toHaveLength(Memory.MOST);
+    expect(memory.looks[0]).toBe(first);
   });
 
   it("notices when following slipped onto something else, and forgets nothing for it", () => {
@@ -200,7 +226,97 @@ describe("finding a marked thing again", () => {
   });
 });
 
+/** A canvas on which everything comes out in one colour. It notes where pictures were drawn from. */
+function useCanvas(colour: number[] | null): number[][] {
+  const cuts: number[][] = [];
+  vi.stubGlobal(
+    "OffscreenCanvas",
+    class {
+      constructor(
+        readonly width: number,
+        readonly height: number,
+      ) {}
+      getContext() {
+        const pixels = this.width * this.height * 4;
+        return (
+          colour && {
+            fillRect: () => {},
+            drawImage: (_: unknown, ...cut: number[]) => cuts.push(cut),
+            getImageData: () => ({ data: new Uint8ClampedArray(pixels).map((__, i) => colour[i % 4]!) }),
+          }
+        );
+      }
+    },
+  );
+  return cuts;
+}
+
+describe("looking at cut-outs", () => {
+  let cuts: number[][];
+  beforeEach(() => (cuts = useCanvas([200, 20, 20, 255])));
+  afterEach(() => vi.unstubAllGlobals());
+
+  class Tensor {
+    constructor(
+      readonly type: string,
+      readonly data: Float32Array,
+      readonly dims: number[],
+    ) {}
+  }
+  const picture = { width: 100, height: 50 } as ImageBitmap;
+  // For each cut-out one token for the whole and two for its parts, with two numbers each.
+  const says = { dims: [2, 3, 2], data: new Float32Array([3, 4, 1, 0, 1, 0, 0, 2, 0, 1, 0, 1]) };
+  const boxes: Box[] = [
+    { x: 0.1, y: 0.2, w: 0.5, h: 0.5 },
+    { x: 0.5, y: 0.5, w: 0.25, h: 0.5 },
+  ];
+
+  it("cuts them out with a little around them, and splits what the model says", async () => {
+    const run = vi.fn<(given: Record<string, Tensor>) => Promise<object>>(async () => ({ last_hidden_state: says }));
+    const session = { inputNames: ["pixel_values"], outputNames: ["last_hidden_state"], run };
+    const reader = new LookReader({ Tensor } as unknown as typeof Ort, session as unknown as Ort.InferenceSession);
+    expect(await reader.read(picture, [])).toEqual([]);
+    expect(run).not.toHaveBeenCalled();
+
+    const [one, two] = await reader.read(picture, boxes);
+    expect(cuts[0]!.slice(0, 4).map((n) => Math.round(n * 1000) / 1000)).toEqual([6, 8, 58, 29]);
+    expect(cuts[0]!.slice(4)).toEqual([0, 0, LOOKS.size, LOOKS.size]);
+    const { dims, data } = run.mock.calls[0]![0]["pixel_values"]!;
+    expect(dims).toEqual([2, 3, LOOKS.size, LOOKS.size]);
+    expect(data[0]).toBeCloseTo((200 / 255 - LOOKS.mean[0]) / LOOKS.spread[0], 4);
+    expect([...one!.whole].map((n) => Math.round(n * 10) / 10)).toEqual([0.6, 0.8]);
+    expect([one!.parts, two!.whole, two!.parts].map((list) => [...list])).toEqual([
+      [1, 0],
+      [0, 1],
+      [0, 1],
+    ]);
+    expect(likeness(one!, one!)).toBeCloseTo(1, 5);
+  });
+
+  it("copes with a model whose answer has another name", async () => {
+    const session = { inputNames: ["x"], outputNames: ["features"], run: async () => ({ features: says }) };
+    const reader = new LookReader({ Tensor } as unknown as typeof Ort, session as unknown as Ort.InferenceSession);
+    expect(await reader.read(picture, boxes)).toHaveLength(2);
+  });
+});
+
 describe("pictures on the processor", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("reads a frame through a canvas", () => {
+    const cuts = useCanvas([255, 0, 51, 255]);
+    const preparer = new ProcessorPreparer(24);
+    preparer.prepare({} as VideoFrame);
+    expect(cuts).toEqual([[0, 0, 24, 24]]);
+    expect([0, 24 * 24, 2 * 24 * 24].map((i) => Math.round(preparer.planes[i]! * 10) / 10)).toEqual([1, 0, 0.2]);
+    expect(preparer.readGrid()).toHaveLength(GRID.columns * GRID.rows * 3);
+  });
+
+  it("says so when the browser gives it no canvas", () => {
+    useCanvas(null);
+    expect(() => new ProcessorPreparer(24)).toThrow("cannot read video frames");
+  });
+
   it("splits colours into planes", () => {
     const planes = new Float32Array(6);
     toPlanes(new Uint8ClampedArray([255, 0, 51, 255, 0, 255, 102, 255]), planes);

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { download } from "../src/lib/engine/download";
+import { download, isKept } from "../src/lib/engine/download";
+import { DETECTOR, megabytes } from "../src/lib/engine/models";
 
 const file = { url: "https://example.test/model.onnx", bytes: 10 };
 const whole = Uint8Array.from({ length: 10 }, (_, i) => i);
@@ -67,6 +68,54 @@ describe("fetching a model", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     await result;
     expect(ranges).toHaveLength(3);
+  });
+
+  /** The browser's storage for files, with what is in it already. */
+  function shelve(kept: Uint8Array<ArrayBuffer> | null, put?: () => Promise<void>) {
+    const files = new Map(kept ? [[file.url, kept]] : []);
+    const shelf = {
+      match: async (url: string) => (files.has(url) ? new Response(files.get(url)) : undefined),
+      put:
+        put ??
+        (async (url: string, response: Response) => void files.set(url, new Uint8Array(await response.arrayBuffer()))),
+      delete: async (url: string) => files.delete(url),
+    };
+    vi.stubGlobal("caches", { open: async () => shelf });
+    return files;
+  }
+
+  it("takes a file that the browser has kept, without asking for it again", async () => {
+    shelve(whole);
+    const ranges = serve();
+    const shares: number[] = [];
+    expect(await isKept(file)).toBe(true);
+    expect(await download(file, (share) => shares.push(share))).toEqual(whole);
+    expect([ranges, shares]).toEqual([[], [1]]);
+  });
+
+  it("replaces a kept file that is not complete", async () => {
+    const files = shelve(whole.slice(0, 3));
+    serve(({ signal }) => answer(200, whole, signal, "ends"));
+    expect(await download(file, () => {})).toEqual(whole);
+    expect(files.get(file.url)).toEqual(whole);
+  });
+
+  it("does without storage when it is full or not there", async () => {
+    serve(({ signal }) => answer(200, whole, signal, "ends"));
+    shelve(null, () => Promise.reject(new Error("The disk is full.")));
+    expect(await isKept(file)).toBe(false);
+    expect(await download(file, () => {})).toEqual(whole);
+    vi.stubGlobal("caches", undefined);
+    expect(await isKept(file)).toBe(false);
+  });
+
+  it("refuses a file that is larger than announced", async () => {
+    serve(({ signal }) => answer(200, new Uint8Array(12), signal, "ends"));
+    await expect(download(file, () => {})).rejects.toThrow("larger than expected");
+  });
+
+  it("tells sizes in round megabytes", () => {
+    expect(megabytes(DETECTOR.quick.bytes)).toBe(25);
   });
 
   it("does not ask again for a file that is not there", async () => {
