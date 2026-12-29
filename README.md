@@ -10,7 +10,7 @@
 <div align='center'>
   <a href='/'>
     <img
-      src='/screenshot.webp'
+      src='screenshot.webp'
       alt='Vision Rust at a street crossing: boxes and paths drawn on the video, a count of 4 left and 10 right, the model in use, and a timeline below.'
       width='100%'
     />
@@ -76,6 +76,7 @@
 - [x] Shows which models run, how busy they are and how much memory they hold
 - [x] As quick after an hour as in the first minute, and starts again by itself when something gets stuck
 - [x] Checks the detector on a photo with known contents before trusting it
+- [x] Every video waits until the detector is ready, so nothing goes by unseen
 - [x] No server, no upload: pictures are looked at and dropped right away
 - [x] Fits a phone screen, works with the keyboard, and has a light and a dark look
 
@@ -112,7 +113,9 @@ In the sample clip, 15 vehicles cross the line. That was counted by hand, frame 
 | With a graphics card (GeForce RTX 4070 Ti) | 24, every one in the clip | 13 or 14 of 15 |
 | Processor only (Core i9-13900K)            | 7                         | 13 or 14 of 15 |
 
-None of these runs counted a vehicle that was not there. Jumping back and watching a part again gives the same count. Slower laptops and other videos were not measured yet.
+None of these runs counted a vehicle that was not there. Jumping back and watching a part again gives the same count.
+
+Twelve different YouTube videos in a row, among them city walks, a talk, films and music videos, ran at 24 to 31 pictures a second for about 24 seconds each. Only one very old clip ran at 14. With the processor slowed down on purpose, it was still 24 pictures a second at half the speed, 13 at a quarter and 7 at a sixth. The graphics card stayed as fast as before in that test, so a real slow laptop is not measured yet, and the counts were only checked by hand in the sample.
 
 The tracker was tuned on the detector's stored answers for every picture of the clip, at five places on the road and at five speeds. Replaying the whole clip takes less than a tenth of a second.
 
@@ -283,7 +286,7 @@ Distributed under the Apache License 2.0. See [LICENSE](/LICENSE) for details.
 [demo-link]: https://vision-rust-eta.vercel.app
 [status]: https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwrujel%2Fmonitor-repos%2Fmain%2Fdata%2Fvision-rust.json
 [status-link]: https://github.com/wrujel/monitor-repos
-[deploy]: https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwrujel%2Fmonitor-repos%2Fmain%2Fdata%2Fvision-rust_deploy.json
+[deploy]: https://img.shields.io/github/deployments/wrujel/vision-rust/production?style=for-the-badge&label=Deploy
 [tests]: https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwrujel%2Fmonitor-tests%2Fmain%2Fdata%2Fvision-rust.json
 [tests-link]: https://github.com/wrujel/monitor-tests
 [svelte]: https://img.shields.io/badge/Svelte-FF3E00?style=for-the-badge&logo=svelte&logoColor=white
