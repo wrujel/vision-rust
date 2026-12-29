@@ -2,14 +2,23 @@
 //!
 //! Each frame arrives as a tiny grid of average colours. Movement changes some cells, even a lot
 //! when a face passes close to the camera; a cut changes most of them at once.
+//!
+//! Old videos, wide films and those made for phones do not fill the picture. The black bars around
+//! them never change and would hide a cut, so only what lies between them counts.
 
 /// Numbers per cell: red, green and blue.
 const COLOURS: usize = 3;
+/// Cells in a row of the grid.
+const COLUMNS: usize = 16;
+/// A cell is black when none of its colours is brighter than this, 0 to 1.
+const BLACK: f32 = 0.06;
+/// Below this share of all cells it is no picture between bars but a light in the dark.
+const LEAST_PART: f32 = 0.25;
 /// A cell looks different from this average change on, 0 to 1.
 const DIFFERENT: f32 = 0.05;
-/// The share of cells that has to look different. Black bars never change, so not all of them.
+/// The share of cells that has to look different. A logo or a clear sky may stay as it is.
 const MOST: f32 = 0.65;
-/// Average change over all cells that a cut has at least.
+/// Average change of a cell that a cut has at least.
 const LEAST_CHANGE: f32 = 0.10;
 /// A cut also has to stand out this much from the usual change, so a shaking camera or a busy
 /// crowd is not taken for one.
@@ -37,8 +46,7 @@ impl CutFinder {
             self.previous.extend_from_slice(grid);
             return false;
         }
-        let cells = self.previous.chunks(COLOURS).zip(grid.chunks(COLOURS));
-        let changes: Vec<f32> = cells.map(|(a, b)| a.iter().zip(b).map(|(a, b)| (a - b).abs()).sum::<f32>() / a.len() as f32).collect();
+        let changes = changes_between_bars(&self.previous, grid);
         self.previous.copy_from_slice(grid);
         let count = changes.len() as f32;
         let change = changes.iter().sum::<f32>() / count;
@@ -51,6 +59,36 @@ impl CutFinder {
         }
         cut
     }
+}
+
+struct Cell {
+    x: usize,
+    y: usize,
+    change: f32,
+    /// Not black in at least one of the two frames.
+    lit: bool,
+}
+
+/// How much each cell changed, without the bars that are black in both frames.
+fn changes_between_bars(before: &[f32], after: &[f32]) -> Vec<f32> {
+    let pairs = before.chunks(COLOURS).zip(after.chunks(COLOURS)).enumerate();
+    let cells: Vec<Cell> = pairs
+        .map(|(i, (a, b))| Cell {
+            x: i % COLUMNS,
+            y: i / COLUMNS,
+            change: a.iter().zip(b).map(|(a, b)| (a - b).abs()).sum::<f32>() / a.len() as f32,
+            lit: a.iter().chain(b).any(|&colour| colour > BLACK),
+        })
+        .collect();
+    let span = |of: fn(&Cell) -> usize| {
+        let lit = cells.iter().filter(|cell| cell.lit).map(of);
+        lit.clone().min().unwrap_or(0)..=lit.max().unwrap_or(0)
+    };
+    let (columns, rows) = (span(|cell| cell.x), span(|cell| cell.y));
+    let inside: Vec<f32> =
+        cells.iter().filter(|cell| columns.contains(&cell.x) && rows.contains(&cell.y)).map(|cell| cell.change).collect();
+    let is_picture = inside.len() as f32 >= LEAST_PART * cells.len() as f32;
+    if is_picture { inside } else { cells.iter().map(|cell| cell.change).collect() }
 }
 
 #[cfg(test)]
@@ -91,6 +129,31 @@ mod tests {
         let wide = |base| [vec![0.0; 72], scene(base, 0.2)[..288].to_vec(), vec![0.0; 72]].concat();
         finder.check(&wide(0.3));
         assert!(finder.check(&wide(0.6)));
+    }
+
+    /// A frame of 16 by 12 cells that is black outside these columns.
+    fn narrow(columns: std::ops::RangeInclusive<usize>, colour: impl Fn(usize) -> f32) -> Vec<f32> {
+        (0..192).flat_map(|i| [if columns.contains(&(i % 16)) { colour(i) } else { 0.0 }; 3]).collect()
+    }
+
+    #[test]
+    fn bars_beside_a_narrow_video_do_not_hide_a_cut() {
+        for columns in [2..=13, 5..=10] {
+            let mut finder = CutFinder::default();
+            // One cell in five looks the same in both shots.
+            let first = narrow(columns.clone(), |_| 0.3);
+            let second = narrow(columns, |i| if i % 5 == 0 { 0.3 } else { 0.6 });
+            assert!((0..5).all(|_| !finder.check(&first)));
+            assert!(finder.check(&second));
+            assert!(!finder.check(&second));
+        }
+    }
+
+    #[test]
+    fn a_light_in_the_dark_is_not_a_cut() {
+        let mut finder = CutFinder::default();
+        assert!(!finder.check(&narrow(7..=8, |_| 0.1)));
+        assert!(!finder.check(&narrow(7..=8, |_| 0.9)));
     }
 
     #[test]
