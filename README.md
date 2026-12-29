@@ -18,7 +18,7 @@
 </div>
 
 <div align='center'>
-  <h1>Vision Rust: Live Video Detection in the Browser</h1>
+  <h1>Vision Rust: Live Video Detection</h1>
 </div>
 
 <div align='center'>
@@ -81,7 +81,7 @@
 
 ## How It Works
 
-1. **Seeing the video.** A page may not read the pictures of a YouTube player. In Chrome and Edge the viewer can share the tab with the page, which then narrows the view to the player with [Element Capture](https://developer.chrome.com/docs/web-platform/element-capture). What is drawn on top of the player stays out of that view, so the boxes can sit right on the video. The whole player has to be visible for this, which is why the page fits the window without scrolling. Mind that [YouTube's player rules](https://developers.google.com/youtube/terms/required-minimum-functionality) do not allow anything on top of an embedded player. That matters before you put the page online.
+1. **Seeing the video.** A page may not read the pictures of a YouTube player. In Chrome and Edge the viewer can share the tab with the page, which then narrows the view to the player with [Element Capture](https://developer.chrome.com/docs/web-platform/element-capture). What is drawn on top of the player stays out of that view, so the boxes can sit right on the video. The whole player has to be visible for this, which is why the page fits the window without scrolling. Mind that [YouTube's player rules](https://developers.google.com/youtube/terms/required-minimum-functionality) do not allow anything on top of an embedded player.
 2. **Finding things.** A WebGPU shader shrinks each frame straight into the model's input, and [RF-DETR nano](https://github.com/roboflow/rf-detr) finds the things in it. When the computer falls behind, frames are skipped and never queued. Repeated pictures, and more than about 30 a second, are left out to spare the graphics card. In Chrome and Edge the models run in hidden frames on the page's own thread, not in workers: Chrome is trying out a feature for workers, `WebGPUMultithreadDawnWireOnWorkers`, that can lock up the whole page for good. [open-model.ts](src/lib/engine/open-model.ts) tells more. A picture holds the page up for about 5 ms at a time.
 3. **Following and counting.** A small Rust core, compiled to WebAssembly, links the boxes from frame to frame, checks the patterns and keeps a log of names, places and times. When a car passes behind another one, the core remembers its full size and trusts only the edges in sight. A new pattern is replayed over the log, so counting afterwards gives the same answer as counting live. The page itself only gets the counts, the newest 60 matches and the part of the timeline it shows, so its work does not grow with the video. After a simulated hour of the busy crossing, with 42,700 matches, one update takes 1.5 ms.
 
@@ -120,14 +120,18 @@ A thing you mark is only found again when it looks nearly the same. In the sampl
 
 ## Tech Stack
 
-- [Rust](https://www.rust-lang.org/), compiled to WebAssembly without glue code
+- [Rust](https://rust-lang.org/)
+- [WebAssembly](https://webassembly.org/)
 - [TypeScript](https://www.typescriptlang.org/)
 - [Svelte 5](https://svelte.dev/)
-- [Vite 8](https://vite.dev/)
-- [WebGPU](https://www.w3.org/TR/webgpu/) and WGSL
+- [WebGPU](https://www.w3.org/TR/webgpu/)
 - [ONNX Runtime Web](https://onnxruntime.ai/docs/tutorials/web/)
-- [MediaPipe Tasks](https://developers.google.com/edge/mediapipe/solutions/guide)
-- [Vitest](https://vitest.dev/) and [Playwright](https://playwright.dev/)
+- [MediaPipe](https://developers.google.com/edge/mediapipe/solutions)
+- [Vite 8](https://vite.dev/)
+- [Bun](https://bun.sh/)
+- [Vitest](https://vitest.dev/)
+- [Playwright](https://playwright.dev/)
+- [Vercel](https://vercel.com/)
 
 ## Getting Started
 
@@ -135,7 +139,7 @@ A thing you mark is only found again when it looks nearly the same. In the sampl
 
 - [Bun](https://bun.sh/) and Node.js 22.12 or newer
 - Chrome or Edge on a computer, to use YouTube videos
-- [Rust](https://www.rust-lang.org/tools/install), only to change the core. The compiled core is part of the repository.
+- [Rust](https://rust-lang.org/tools/install/), only to change the core. The compiled core is part of the repository.
 
 ### Installation
 
@@ -159,16 +163,17 @@ Open [http://localhost:5173](http://localhost:5173) with your browser to see the
 bun run build
 ```
 
-| Command             | Action                                                             |
-| :------------------ | :----------------------------------------------------------------- |
-| `bun run core`      | Compiles the Rust core to `src/lib/core/core.wasm`                 |
-| `bun run core:test` | Tests the Rust core                                                |
-| `bun run core:lint` | Looks for common mistakes in the Rust core                         |
-| `bun run check`     | Checks all types                                                   |
-| `bun run lint`      | Looks for common mistakes                                          |
-| `bun run test`      | Tests the web code, together with the compiled core                |
-| `bun run test:e2e`  | Tests the page in Chrome, with stand-ins for the model and YouTube |
-| `bun run test:real` | Tests the real models. Needs a graphics card and a large download  |
+| Command                 | Action                                                             |
+| :---------------------- | :----------------------------------------------------------------- |
+| `bun run core`          | Compiles the Rust core to `src/lib/core/core.wasm`                 |
+| `bun run core:test`     | Tests the Rust core                                                |
+| `bun run core:lint`     | Looks for common mistakes in the Rust core                         |
+| `bun run check`         | Checks all types                                                   |
+| `bun run lint`          | Looks for common mistakes                                          |
+| `bun run test`          | Tests the web code, together with the compiled core                |
+| `bun run test:coverage` | The same, and shows which lines the tests reach                    |
+| `bun run test:e2e`      | Tests the page in Chrome, with stand-ins for the model and YouTube |
+| `bun run test:real`     | Tests the real models. Needs a graphics card and a large download  |
 
 The core needs the WebAssembly target once: `rustup target add wasm32-unknown-unknown`. To run the browser tests in Edge, set `BROWSER=msedge`.
 
@@ -180,6 +185,7 @@ This project does not require any environment variables for basic usage.
 
 ```
 vision-rust/
+├── .github/workflows/     # Tests and checks on GitHub
 ├── core/                  # Rust: tracking, patterns, timeline
 │   └── src/
 ├── src/
@@ -198,7 +204,7 @@ vision-rust/
 
 ## Demo
 
-[{{DEMO_URL}}][demo-link]
+[https://vision-rust-eta.vercel.app][demo-link]
 
 ## Troubleshooting
 
@@ -274,7 +280,7 @@ Contributions are always welcome!
 Distributed under the Apache License 2.0. See [LICENSE](/LICENSE) for details.
 
 [demo]: https://img.shields.io/badge/🚀%20Live%20Demo-000000?style=for-the-badge&&logoColor=white&color=0a6bdb
-[demo-link]: {{DEMO_URL}}
+[demo-link]: https://vision-rust-eta.vercel.app
 [status]: https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwrujel%2Fmonitor-repos%2Fmain%2Fdata%2Fvision-rust.json
 [status-link]: https://github.com/wrujel/monitor-repos
 [deploy]: https://img.shields.io/github/deployments/wrujel/vision-rust/production?style=for-the-badge&label=Deploy
@@ -285,7 +291,7 @@ Distributed under the Apache License 2.0. See [LICENSE](/LICENSE) for details.
 [typescript]: https://img.shields.io/badge/Typescript-007ACC?style=for-the-badge&logo=typescript&logoColor=white&color=blue
 [typescript-link]: https://www.typescriptlang.org/
 [rust]: https://img.shields.io/badge/Rust-000000?style=for-the-badge&logo=rust&logoColor=white
-[rust-link]: https://www.rust-lang.org/
+[rust-link]: https://rust-lang.org/
 [webassembly]: https://img.shields.io/badge/WebAssembly-654FF0?style=for-the-badge&logo=webassembly&logoColor=white
 [webassembly-link]: https://webassembly.org/
 [webgpu]: https://img.shields.io/badge/WebGPU-005A9C?style=for-the-badge&logo=webgpu&logoColor=white
