@@ -1,0 +1,74 @@
+# Tests for every push, and the figures for the Content Studio.
+#
+# The studio's scheduler starts this once a day and then reads the run: its result becomes the
+# project's "unit tests" tag, and the MONITOR_COVERAGE line below becomes its "coverage %". Nothing
+# is committed here and no secret is needed. The README is maintained in the studio.
+name: CI
+
+on:
+  workflow_dispatch: # the studio's scheduler
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+# A newer run replaces one that is still going on the same branch.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Style
+        run: bun run format:check && bun run lint
+
+      - name: Types
+        run: bun run check
+
+      # These run the compiled core that is part of the repository. The page itself is tested with
+      # `bun run test:e2e` and `bun run test:real`, which want a real browser and a graphics card.
+      - name: Tests with coverage
+        run: bun run test:coverage
+
+      # `always()`: also a failing run has measured something. Without a report the answer is null,
+      # which the studio shows as "n/a". Never 0, that would be a lie.
+      - name: Report to the studio
+        if: always()
+        run: |
+          if [ -f coverage/coverage-summary.json ]; then
+            node -e '
+              const { pct, covered, total } = require("./coverage/coverage-summary.json").total.lines;
+              console.log("::notice title=coverage::MONITOR_COVERAGE " + JSON.stringify({ pct, lines: { covered, total } }));
+            '
+          else
+            echo "::notice title=coverage::MONITOR_COVERAGE {\"pct\":null}"
+          fi
+
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Style
+        run: cargo fmt --manifest-path core/Cargo.toml --check && cargo clippy --manifest-path core/Cargo.toml --all-targets
+
+      - name: Tests
+        run: cargo test --manifest-path core/Cargo.toml

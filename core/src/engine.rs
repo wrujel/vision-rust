@@ -573,7 +573,13 @@ mod tests {
     fn hours_of_events_do_not_make_the_report_grow() {
         let mut engine = Engine::default();
         engine.set_patterns(line());
-        let event = |i: u32| Event { pattern: 1, time: f64::from(i % 5000), label: CAR, things: vec![i], amount: if i.is_multiple_of(4) { -1 } else { 1 } };
+        let event = |i: u32| Event {
+            pattern: 1,
+            time: f64::from(i % 5000),
+            label: CAR,
+            things: vec![i],
+            amount: if i.is_multiple_of(4) { -1 } else { 1 },
+        };
         engine.runners[0].events = (0..20_000).map(event).collect();
         let report: serde_json::Value = serde_json::from_str(&engine.report()).expect("valid JSON");
         assert_eq!(report["counts"][0], serde_json::json!({ "pattern": 1, "there": 15_000, "back": 5000 }));

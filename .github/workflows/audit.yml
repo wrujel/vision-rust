@@ -1,0 +1,62 @@
+# Known vulnerabilities in the dependencies, reported to the Content Studio.
+#
+# The studio's scheduler starts this once a month, waits for it, and reads the MONITOR_AUDIT line
+# below into the project's "Deps" tag. Nothing is committed here and no secret is needed.
+#
+# It must not fail because it finds something: a red run means that the check itself is broken.
+name: Audit
+
+on:
+  workflow_dispatch: # the studio's scheduler is the only one who starts this
+
+concurrency:
+  group: audit-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      # The lock file is enough, so nothing is installed. `|| true` is needed: bun ends with an
+      # error when it finds something, and that is the normal case to report.
+      - name: Audit dependencies
+        run: bun audit --json > audit.json || true
+
+      # bun writes a map of package names to lists of advisories. An empty one means that all is
+      # well. Without a readable file nothing is reported, never zeros.
+      - name: Report to the studio
+        if: always()
+        run: |
+          node -e '
+            const fs = require("fs");
+            let out = null;
+            try {
+              const found = JSON.parse(fs.readFileSync("audit.json", "utf8"));
+              if (found && typeof found === "object" && !Array.isArray(found)) {
+                const counts = { critical: 0, high: 0, moderate: 0, low: 0 };
+                const advisories = [];
+                for (const [name, list] of Object.entries(found)) {
+                  for (const { severity, title, url } of Array.isArray(list) ? list : []) {
+                    const level = String(severity || "unknown").toLowerCase();
+                    // What has no known level counts as moderate, so it is never overlooked.
+                    counts[level === "info" ? "low" : level in counts ? level : "moderate"]++;
+                    if (advisories.length < 20)
+                      advisories.push({ package: name, severity: level, title: String(title || "").slice(0, 200), url });
+                  }
+                }
+                const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
+                out = { v: 1, counts, total, advisories };
+              }
+            } catch {}
+            if (out) console.log("::notice title=audit::MONITOR_AUDIT " + JSON.stringify(out));
+            else console.log("::warning::no readable audit report, so nothing is reported");
+          '
