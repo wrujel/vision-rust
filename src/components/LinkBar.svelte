@@ -83,12 +83,12 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
-    flex: 1 1 39rem;
+    flex: 1 1 37.5rem;
     max-width: 60rem;
   }
 
   input {
-    flex: 1 1 18rem;
+    flex: 1 1 15rem;
     min-width: 0;
   }
 

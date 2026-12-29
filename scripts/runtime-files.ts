@@ -55,7 +55,7 @@ function findFiles(): Map<string, string> {
 export function runtimeFiles(): Plugin {
   const files = findFiles();
   return {
-    name: "sidesight-runtime-files",
+    name: "vision-rust-runtime-files",
     configureServer(server) {
       server.middlewares.use("/runtime", (request, response, next) => {
         const name = path.basename(new URL(request.url ?? "/", "http://dev").pathname);

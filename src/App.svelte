@@ -26,7 +26,7 @@
   }
 </script>
 
-<svelte:head><title>{session.title ? `${session.title}, Sidesight` : "Sidesight"}</title></svelte:head>
+<svelte:head><title>{session.title ? `${session.title}, Vision Rust` : "Vision Rust"}</title></svelte:head>
 <svelte:window
   ondragover={(event) => event.preventDefault()}
   ondrop={(event) => {
@@ -39,7 +39,7 @@
 />
 
 <header hidden={isLarge}>
-  <h1>Sidesight</h1>
+  <h1>Vision Rust</h1>
   <LinkBar {session} onopenfile={() => picker.click()} />
   <input
     bind:this={picker}

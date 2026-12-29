@@ -11,14 +11,14 @@
   <a href='/'>
     <img
       src='/screenshot.webp'
-      alt='Sidesight at a street crossing: boxes and paths drawn on the video, a count of 4 left and 10 right, the model in use, and a timeline below.'
+      alt='Vision Rust at a street crossing: boxes and paths drawn on the video, a count of 4 left and 10 right, the model in use, and a timeline below.'
       width='100%'
     />
   </a>
 </div>
 
 <div align='center'>
-  <h1>Sidesight: Live Video Detection with Svelte and Rust</h1>
+  <h1>Vision Rust: Live Video Detection in the Browser</h1>
 </div>
 
 <div align='center'>
@@ -35,7 +35,7 @@
 </div>
 
 <div align='center'>
-  Paste a YouTube link or open a video, and see what is in it while it plays. Sidesight finds 80 kinds of everyday things, follows each one, and counts what they do: cross a line, enter an area, stay, gather or touch. All of it runs in the browser, on the viewer's own computer.
+  Paste a YouTube link or open a video, and see what is in it while it plays. Vision Rust finds 80 kinds of everyday things, follows each one, and counts what they do: cross a line, enter an area, stay, gather or touch. All of it runs in the browser, on the viewer's own computer.
 
 [Demo][demo-link] · [Report issue](/issues) · [Suggest something](/issues)
 
@@ -140,8 +140,8 @@ A thing you mark is only found again when it looks nearly the same. In the sampl
 ### Installation
 
 ```bash
-git clone https://github.com/wrujel/sidesight.git
-cd sidesight
+git clone https://github.com/wrujel/vision-rust.git
+cd vision-rust
 bun install
 ```
 
@@ -179,7 +179,7 @@ This project does not require any environment variables for basic usage.
 ## Project Structure
 
 ```
-sidesight/
+vision-rust/
 ├── core/                  # Rust: tracking, patterns, timeline
 │   └── src/
 ├── src/
@@ -275,10 +275,10 @@ Distributed under the Apache License 2.0. See [LICENSE](/LICENSE) for details.
 
 [demo]: https://img.shields.io/badge/🚀%20Live%20Demo-000000?style=for-the-badge&&logoColor=white&color=0a6bdb
 [demo-link]: {{DEMO_URL}}
-[status]: https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwrujel%2Fmonitor-repos%2Fmain%2Fdata%2Fsidesight.json
+[status]: https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwrujel%2Fmonitor-repos%2Fmain%2Fdata%2Fvision-rust.json
 [status-link]: https://github.com/wrujel/monitor-repos
-[deploy]: https://img.shields.io/github/deployments/wrujel/sidesight/production?style=for-the-badge&label=Deploy
-[tests]: https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwrujel%2Fmonitor-tests%2Fmain%2Fdata%2Fsidesight.json
+[deploy]: https://img.shields.io/github/deployments/wrujel/vision-rust/production?style=for-the-badge&label=Deploy
+[tests]: https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwrujel%2Fmonitor-tests%2Fmain%2Fdata%2Fvision-rust.json
 [tests-link]: https://github.com/wrujel/monitor-tests
 [svelte]: https://img.shields.io/badge/Svelte-FF3E00?style=for-the-badge&logo=svelte&logoColor=white
 [svelte-link]: https://svelte.dev/

@@ -1,6 +1,6 @@
 import type { ModelFile } from "./models";
 
-const SHELF = "sidesight-models-1";
+const SHELF = "vision-rust-models-1";
 /** Milliseconds without a single byte after which a download counts as stuck. */
 const STALL = 15_000;
 /** So many times in a row a download may get stuck without anything new. */

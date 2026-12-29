@@ -198,7 +198,7 @@ test("the graphics card can be tried again after the processor was quicker", asy
 
 test("a file of the viewer is looked at like the sample", async ({ page }) => {
   await page.locator("input[type=file]").setInputFiles("public/sample/crossing.webm");
-  await expect(page).toHaveTitle("crossing.webm, Sidesight");
+  await expect(page).toHaveTitle("crossing.webm, Vision Rust");
   await expect(page.locator(".pattern")).toHaveCount(0);
   await expect(page.locator(`${timeline} .kind`)).toHaveText(["cars", "dogs"], { timeout: 15_000 });
 });
@@ -214,7 +214,7 @@ test("a file that is no video explains itself", async ({ page }) => {
 
 test("the camera is looked at, and the timeline grows with it", async ({ page }) => {
   await page.getByRole("button", { name: "Use the camera" }).click();
-  await expect(page).toHaveTitle("Your camera, Sidesight");
+  await expect(page).toHaveTitle("Your camera, Vision Rust");
   await expect(page.locator(`${timeline} .kind`)).toHaveText(["cars", "dogs"], { timeout: 15_000 });
   await expect(page.getByLabel("Position in the video")).toBeDisabled();
 });

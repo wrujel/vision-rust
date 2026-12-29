@@ -19,7 +19,7 @@ if (build.status !== 0) {
   process.exit(build.status ?? 1);
 }
 
-const from = path.join(root, "core/target", TARGET, "release/sidesight_core.wasm");
+const from = path.join(root, "core/target", TARGET, "release/vision_rust_core.wasm");
 const to = path.join(root, "src/lib/core/core.wasm");
 copyFileSync(from, to);
 console.log(`src/lib/core/core.wasm: ${(statSync(to).size / 1024).toFixed(0)} KB`);

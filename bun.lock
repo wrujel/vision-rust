@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "sidesight",
+      "name": "vision-rust",
       "dependencies": {
         "@fontsource-variable/archivo": "^5.0.0",
         "@huggingface/tokenizers": "^0.3.0",

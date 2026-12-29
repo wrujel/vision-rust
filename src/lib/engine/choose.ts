@@ -27,7 +27,7 @@ interface Memory extends Partial<Choice> {
 
 /** Faster than this is good enough: about ten answers a second. */
 const GOOD_ENOUGH = 100;
-const REMEMBERED = "sidesight:detector:1";
+const REMEMBERED = "vision-rust:detector:1";
 
 /** Which ways of running the detector are worth trying here, best guess first. */
 export function candidates(hasGraphics: boolean, exact: boolean, remembered: Partial<Choice>): Choice[] {
