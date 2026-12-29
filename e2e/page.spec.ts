@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { countDrawn, holdUp, replaceDetector, useDetector, useStandIns } from "./stand-ins";
+import { countDrawn, holdUp, replaceDetector, tellStart, useDetector, useStandIns } from "./stand-ins";
 
 test.beforeEach(async ({ page }) => {
   await useStandIns(page);
@@ -18,6 +18,78 @@ test("the sample plays, and passing cars are counted without a click", async ({ 
   await expect(page.locator(`${timeline} .kind`)).toHaveText(["cars", "dogs"]);
   await expect(page.getByLabel("What happened").getByRole("button").first()).toContainText("Car crossed, going");
   expect(await countDrawn(page, ".stage canvas")).toBeGreaterThan(500);
+});
+
+/** What the sample clip does: whether it stands still, where it is, and whether it shows its buttons. */
+const clip = (page: Page) =>
+  page.locator(".stage video").evaluate((video: HTMLVideoElement) => ({
+    paused: video.paused,
+    time: video.currentTime,
+    buttons: video.controls,
+  }));
+
+test("the clip waits behind a curtain until the detector is ready", async ({ page }) => {
+  await useDetector(page, { graphics: 5, processor: 5, waits: true });
+  await page.reload();
+  const curtain = page.locator(".curtain");
+  await expect(curtain).toContainText("Fetching the detector, 0 of 25 MB");
+  await tellStart(page, { type: "loading", share: 0.4, bytes: 25e6 });
+  await expect(curtain).toContainText("10 of 25 MB");
+  await expect(page.getByRole("progressbar", { name: "Download of the detector" })).toHaveJSProperty("value", 0.4);
+  // Its first picture can be seen, but nothing starts it, not even a click.
+  const isThere = () => page.locator(".stage video").evaluate((video: HTMLVideoElement) => video.readyState > 1);
+  await expect.poll(isThere).toBe(true);
+  await page.locator(".stage").click();
+  await page.waitForTimeout(500);
+  expect(await clip(page)).toEqual({ paused: true, time: 0, buttons: false });
+
+  await tellStart(page, { type: "preparing" });
+  await expect(curtain).toContainText("Getting the detector ready");
+  expect(await clip(page)).toEqual({ paused: true, time: 0, buttons: false });
+
+  await tellStart(page, { type: "ready" });
+  await expect(curtain).toHaveCount(0);
+  await expect(page.locator(".readout")).toContainText("pictures a second", { timeout: 15_000 });
+  expect(await clip(page)).toMatchObject({ paused: false, buttons: true });
+});
+
+test("a YouTube video that is opened meanwhile waits too", async ({ page }) => {
+  await useDetector(page, { graphics: 5, processor: 5, waits: true });
+  await page.reload();
+  const curtain = page.locator(".curtain");
+  await expect(curtain).toContainText("0 of 25 MB");
+  await page.getByRole("button", { name: "New York" }).click();
+  await expect(page.locator(".stage iframe")).toHaveCount(1);
+  await expect(curtain).toBeVisible();
+  const position = page.getByLabel("Position in the video");
+  await page.waitForTimeout(700);
+  await expect(position).toHaveValue("0");
+
+  await tellStart(page, { type: "ready" });
+  await expect(curtain).toHaveCount(0);
+  await expect(page.locator(".kind")).toHaveCount(2, { timeout: 15_000 });
+  await expect(position).not.toHaveValue("0");
+});
+
+test("the video does not start while nobody looks at the tab", async ({ page }) => {
+  await useDetector(page, { graphics: 5, processor: 5, waits: true });
+  await page.addInitScript(() => {
+    Object.defineProperty(Document.prototype, "hidden", { get: () => !("isSeen" in document.documentElement.dataset) });
+  });
+  await page.reload();
+  const curtain = page.locator(".curtain");
+  await expect(curtain).toContainText("0 of 25 MB");
+  await tellStart(page, { type: "ready" });
+  await expect(curtain).toContainText("Getting the detector ready");
+  await page.waitForTimeout(500);
+  expect(await clip(page)).toMatchObject({ paused: true, time: 0 });
+
+  await page.evaluate(() => {
+    document.documentElement.dataset["isSeen"] = "";
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(curtain).toHaveCount(0);
+  await expect(page.locator(".readout")).toContainText("pictures a second", { timeout: 15_000 });
 });
 
 test("a pattern added later counts what already went by", async ({ page }) => {
@@ -145,6 +217,9 @@ test("a failed start explains itself and can be tried again", async ({ page }) =
   );
   await page.reload();
   await expect(page.getByRole("alert")).toContainText("could not start. Check your connection.");
+  // The clip can at least be watched.
+  await expect(page.locator(".curtain")).toHaveCount(0);
+  expect(await clip(page)).toMatchObject({ paused: true, buttons: true });
   isBroken = false;
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.locator(".readout")).toContainText("pictures a second", { timeout: 15_000 });

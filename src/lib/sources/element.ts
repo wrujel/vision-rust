@@ -21,6 +21,8 @@ export class ElementSource implements VideoSource {
   static #video(): HTMLVideoElement {
     const video = document.createElement("video");
     video.playsInline = true;
+    // Its first picture shows before it plays.
+    video.preload = "auto";
     // The browser's own full screen would leave the boxes behind.
     video.setAttribute("controlslist", "nofullscreen");
     video.disablePictureInPicture = true;
@@ -33,8 +35,6 @@ export class ElementSource implements VideoSource {
     const video = this.#video();
     video.src = address;
     video.loop = true;
-    video.controls = true;
-    video.autoplay = true;
     return new ElementSource("sample", title, video, () => {});
   }
 
@@ -42,8 +42,6 @@ export class ElementSource implements VideoSource {
     const video = this.#video();
     const address = URL.createObjectURL(file);
     video.src = address;
-    video.controls = true;
-    video.autoplay = true;
     return new ElementSource("file", file.name, video, () => URL.revokeObjectURL(address));
   }
 

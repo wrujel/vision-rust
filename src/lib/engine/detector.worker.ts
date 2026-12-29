@@ -66,7 +66,7 @@ async function start(backend: Backend, exact: boolean): Promise<void> {
   const [ort, photo, model] = await Promise.all([
     loadOrt(backend),
     loadPhoto(),
-    download(file, (share) => port.send({ type: "loading", share })),
+    download(file, (share) => port.send({ type: "loading", share, bytes: file.bytes })),
   ]);
   port.send({ type: "preparing" });
   const session = await buildSession(ort, model, backend);

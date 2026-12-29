@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { Session } from "../lib/session.svelte";
+  import { ElementSource } from "../lib/sources/element";
   import { canShareTab } from "../lib/sources/youtube";
+  import Curtain from "./Curtain.svelte";
   import Ink from "./Ink.svelte";
   import Placing from "./Placing.svelte";
 
@@ -8,18 +10,27 @@
 
   const source = $derived(session.source);
   const canShare = canShareTab();
+
+  // While a video has to wait, its own buttons would promise too much.
+  $effect(() => {
+    if (source instanceof ElementSource) source.element.controls = source.kind !== "camera" && !session.isStarting;
+  });
 </script>
 
 <div class="room">
   <div class="stage" style:--shape={source?.kind === "youtube" ? 16 / 9 : session.aspect}>
     {#key source}
       {#if source}
-        <div class="picture" {@attach (node) => node.append(source.element)}></div>
+        <div class="picture" inert={session.isStarting} {@attach (node) => node.append(source.element)}></div>
       {/if}
     {/key}
     {#if session.canSee}
       <Ink {session} />
-      <Placing {session} />
+      {#if session.isStarting}
+        <Curtain {session} />
+      {:else}
+        <Placing {session} />
+      {/if}
     {:else if source}
       <div class="ask">
         {#if !canShare}

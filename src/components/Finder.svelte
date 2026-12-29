@@ -57,7 +57,7 @@
       <button
         type="button"
         class="plain"
-        disabled={!hasGraphics || !session.canSee}
+        disabled={!hasGraphics || !session.canSee || session.isStarting}
         onclick={() => session.startMarking()}
       >
         Mark it

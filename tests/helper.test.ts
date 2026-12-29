@@ -58,9 +58,9 @@ describe("Helper", () => {
 
   it("reports progress and hides it from the answers", () => {
     const { worker, statuses, messages } = setUp();
-    worker.say({ type: "loading", share: 0.5 });
+    worker.say({ type: "loading", share: 0.5, bytes: 25e6 });
     worker.say({ type: "preparing" });
-    expect(statuses).toEqual([{ state: "loading", share: 0.5 }, { state: "preparing" }]);
+    expect(statuses).toEqual([{ state: "loading", share: 0.5, bytes: 25e6 }, { state: "preparing" }]);
     expect(messages).toEqual([]);
   });
 

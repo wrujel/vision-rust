@@ -89,8 +89,8 @@ export class Session {
 
   status = $state.raw<Status>({ state: "off" });
   detector = $state.raw<(Choice & { card: string }) | null>(null);
-  /** Whether the exact version of the detector is the one that is being fetched. */
-  isFetchingExact = $state(false);
+  /** Nothing plays before there is a detector that can look at it. */
+  isStarting = $state(true);
   /** Whether the browser offers a graphics card, also when the detector does not run on it. */
   hasCard = $state(false);
   /** Whether another program takes so much of the computer that the detector is much slower than usual. */
@@ -154,7 +154,7 @@ export class Session {
   #slowSeconds = 0;
   readonly #inks = new Map<number, number>();
 
-  /** Shows the sample clip while everything loads. */
+  /** Shows the first picture of the sample clip. It plays as soon as the detector is ready. */
   async begin(): Promise<void> {
     this.#pulse = setInterval(() => this.#check(), PULSE);
     this.openSample();
@@ -162,8 +162,10 @@ export class Session {
     void this.usage.watchMemory();
   }
 
-  /** Loads the core and the detector. After a failure it can be called again. */
+  /** Loads the core and the detector while the video waits. After a failure it can be called again. */
   async prepare(): Promise<void> {
+    this.isStarting = true;
+    this.source?.pause();
     this.status = { state: "loading", share: 0 };
     try {
       if (!this.#core) {
@@ -171,10 +173,15 @@ export class Session {
         this.#sendPatterns();
       }
       await this.#startDetector(false);
-      // The clip played on while the detector was loading. Now nothing of it goes unseen.
-      if (this.source?.kind === "sample") this.seek(0);
+      // Whoever went to another tab meanwhile should not miss the beginning.
+      if (document.hidden) {
+        await new Promise((seen) => document.addEventListener("visibilitychange", seen, { once: true }));
+      }
+      this.isStarting = false;
+      this.#play();
     } catch (error) {
       this.status = { state: "failed", message: error instanceof Error ? error.message : String(error) };
+      this.isStarting = false;
     }
   }
 
@@ -197,7 +204,7 @@ export class Session {
   }
 
   /**
-   * Plays a YouTube video. For the first one the browser asks whether the page may see its tab, so
+   * Opens a YouTube video. For the first one the browser asks whether the page may see its tab, so
    * this must be called from a click. Every other video plays in the same place without asking.
    */
   async openYouTube(link: YouTubeLink): Promise<void> {
@@ -206,6 +213,7 @@ export class Session {
       this.#forget();
       source.show(link);
       this.#onChange();
+      this.#play();
     } else {
       this.#open(new YouTubeSource(link));
     }
@@ -223,7 +231,7 @@ export class Session {
       await source.share();
       this.problem = null;
       this.isBlocked = false;
-      source.play();
+      this.#play();
     } catch (error) {
       // Closing the browser's question is an answer, not a problem. But someone has to be asked.
       const refused = error instanceof DOMException && error.name === "NotAllowedError";
@@ -333,7 +341,7 @@ export class Session {
     if (visit !== this.#visit) return;
     this.waiting = false;
     this.#hold(null);
-    this.source?.play();
+    this.#play();
   }
 
   /** Swaps the quick detector for the exact one or back. */
@@ -351,7 +359,6 @@ export class Session {
     const before = this.#running;
     if (!before || (before.backend === choice.backend && before.exact === choice.exact)) return;
     this.problem = null;
-    this.isFetchingExact = choice.exact;
     let isInUse = false;
     try {
       const next = await startDetector(
@@ -385,7 +392,7 @@ export class Session {
     this.#nextMoment();
     this.#updateReport();
     if (Number.isFinite(this.duration)) this.seek(0);
-    this.source?.play();
+    this.#play();
   }
 
   dispose(): void {
@@ -404,7 +411,6 @@ export class Session {
   }
 
   async #startDetector(exact: boolean): Promise<void> {
-    this.isFetchingExact = exact;
     this.hasCard = await hasGraphicsCard();
     const running = await chooseDetector(
       exact,
@@ -451,6 +457,12 @@ export class Session {
       onProblem: (message) => (this.problem = message),
     });
     this.#onChange();
+    this.#play();
+  }
+
+  /** Starts the video, unless it waits for the detector or for the viewer's permission. */
+  #play(): void {
+    if (!this.isStarting && this.canSee) this.source?.play();
   }
 
   /** Forgets everything about the last video, to begin with another one. */

@@ -19,7 +19,8 @@ export type Guess = Box & { kind: number };
 
 /** Sent by every worker. */
 export type Progress =
-  | { type: "loading"; share: number }
+  /** `bytes` is the size of everything that is being fetched. */
+  | { type: "loading"; share: number; bytes?: number }
   /** The file is there; the model is being built and checked. */
   | { type: "preparing" }
   /** This one picture could not be used. The next one may be fine. */

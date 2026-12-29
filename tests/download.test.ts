@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { download, isKept } from "../src/lib/engine/download";
-import { DETECTOR, megabytes } from "../src/lib/engine/models";
+import { amountOf, DETECTOR, megabytes } from "../src/lib/engine/models";
 
 const file = { url: "https://example.test/model.onnx", bytes: 10 };
 const whole = Uint8Array.from({ length: 10 }, (_, i) => i);
@@ -116,6 +116,7 @@ describe("fetching a model", () => {
 
   it("tells sizes in round megabytes", () => {
     expect(megabytes(DETECTOR.quick.bytes)).toBe(25);
+    expect(amountOf(0.5, DETECTOR.quick.bytes)).toBe("13 of 25 MB");
   });
 
   it("does not ask again for a file that is not there", async () => {

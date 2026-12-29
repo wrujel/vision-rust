@@ -7,13 +7,15 @@ interface Speeds {
   card?: string;
   /** After so many pictures it falls silent. */
   most?: number;
+  /** Loads for as long as `tellStart` says. */
+  waits?: boolean;
 }
 
 /**
  * Takes the place of the detector. In every picture it "sees" one car that drives from left to
  * right and back in 4 seconds, and a dog that sits still.
  */
-const detector = ({ graphics, processor, card = "stand-in", most = 1e9 }: Speeds) => `
+const detector = ({ graphics, processor, card = "stand-in", most = 1e9, waits = false }: Speeds) => `
   const NAMES = 91, GUESSES = 4;
   const started = performance.now();
   let delay = 0, pictures = 0;
@@ -21,8 +23,10 @@ const detector = ({ graphics, processor, card = "stand-in", most = 1e9 }: Speeds
   onmessage = ({ data }) => {
     if (data.type === "start") {
       const [card, milliseconds] = data.backend === "graphics" ? ["${card}", ${graphics}] : ["", ${processor}];
-      postMessage({ type: "loading", share: 1 });
-      postMessage({ type: "ready", backend: data.backend, card, milliseconds });
+      const ready = { type: "ready", backend: data.backend, card, milliseconds };
+      postMessage({ type: "loading", share: ${waits ? 0 : 1}, bytes: 25e6 });
+      if (${waits}) new BroadcastChannel("start").onmessage = ({ data: news }) => postMessage(news.type === "ready" ? ready : news);
+      else postMessage(ready);
       return;
     }
     data.frame.close();
@@ -97,6 +101,14 @@ export async function useDetector(page: Page, speeds: Speeds, ...later: Speeds[]
   const all = [speeds, ...later];
   let starts = 0;
   await replaceDetector(page, () => detector(all[Math.min(starts++, all.length - 1)]!));
+}
+
+/** Tells a detector that `waits` how its start goes on. It ends with `ready`. */
+export function tellStart(
+  page: Page,
+  news: { type: "loading"; share: number; bytes: number } | { type: "preparing" } | { type: "ready" },
+): Promise<void> {
+  return page.evaluate((message) => new BroadcastChannel("start").postMessage(message), news);
 }
 
 /** Holds the detector up for so many milliseconds a picture, as another program would on the same graphics card. */

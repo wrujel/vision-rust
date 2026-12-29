@@ -56,3 +56,6 @@ export const LOOKS = {
 } as const;
 
 export const megabytes = (bytes: number) => Math.round(bytes / 1_000_000);
+
+/** How much of something has arrived, such as `12 of 25 MB`. */
+export const amountOf = (share: number, bytes: number) => `${megabytes(share * bytes)} of ${megabytes(bytes)} MB`;

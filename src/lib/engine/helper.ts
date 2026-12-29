@@ -4,7 +4,7 @@ import type { Progress } from "./protocol";
 /** What the page shows about a model. */
 export type Status =
   | { state: "off" }
-  | { state: "loading"; share: number }
+  | { state: "loading"; share: number; bytes?: number }
   | { state: "preparing" }
   | { state: "ready" }
   | { state: "failed"; message: string };
@@ -74,7 +74,7 @@ export class Helper<In extends { type: string }, Out extends { type: string }> {
     const progress = message as unknown as Progress;
     switch (progress.type) {
       case "loading":
-        this.#handlers.onStatus({ state: "loading", share: progress.share });
+        this.#handlers.onStatus({ state: "loading", share: progress.share, bytes: progress.bytes });
         return;
       case "preparing":
         this.#handlers.onStatus({ state: "preparing" });

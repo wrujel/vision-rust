@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { DETECTOR, megabytes } from "../lib/engine/models";
+  import { amountOf, megabytes } from "../lib/engine/models";
   import type { Session } from "../lib/session.svelte";
 
   interface Props {
@@ -21,7 +21,6 @@
       together.graphics ? `${megabytes(together.graphics)} MB on the graphics card` : "",
     ].filter(Boolean),
   );
-  const size = $derived(megabytes(session.isFetchingExact ? DETECTOR.exact.bytes : DETECTOR.quick.bytes));
   const place = $derived(detector?.backend === "graphics" ? "graphics card" : "processor");
 </script>
 
@@ -30,8 +29,13 @@
     <p class="problem" role="alert">{session.problem}</p>
   {/if}
 
-  {#if status.state === "loading"}
-    <p>Fetching the detector, about {size} MB. Your browser keeps it for next time.</p>
+  {#if session.isStarting && session.canSee}
+    <!-- The curtain over the video tells how far everything is. -->
+  {:else if status.state === "loading"}
+    <p>
+      Fetching the detector{status.bytes ? `, ${amountOf(status.share, status.bytes)}` : ""}. Your browser keeps it for
+      next time.
+    </p>
     <progress value={status.share} aria-label="Download of the detector"></progress>
   {:else if status.state === "preparing"}
     <p>Getting the detector ready and testing it on a photo.</p>

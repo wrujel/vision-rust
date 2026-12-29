@@ -144,7 +144,7 @@ export class YouTubeSource implements VideoSource {
     };
   }
 
-  /** Plays another video in the same box, so the viewer does not have to share the tab again. */
+  /** Puts another video into the same box, so the viewer does not have to share the tab again. */
   show(link: YouTubeLink): void {
     this.#player?.destroy?.();
     this.#player = null;
@@ -152,7 +152,6 @@ export class YouTubeSource implements VideoSource {
     this.#jumpedAt = performance.now();
     this.#place(link);
     this.#connect();
-    if (this.canSee) this.play();
   }
 
   get title(): string {
