@@ -72,7 +72,7 @@
 - [x] A click on the timeline or on a match goes to that moment
 - [x] Find anything by typing it, such as "yellow taxi", and use it in patterns
 - [x] Draw a box around something and follow it. After a scene cut it is found again from a similar view
-- [x] Runs on the graphics card with WebGPU, or on the processor when there is none
+- [x] Runs on the graphics card with WebGPU. Phones, and computers without one, use the processor
 - [x] Shows which models run, how busy they are and how much memory they hold
 - [x] As quick after an hour as in the first minute, and starts again by itself when something gets stuck
 - [x] Checks the detector on a photo with known contents before trusting it
@@ -83,12 +83,13 @@
 ## How It Works
 
 1. **Seeing the video.** A page may not read the pictures of a YouTube player. In Chrome and Edge the viewer can share the tab with the page, which then narrows the view to the player with [Element Capture](https://developer.chrome.com/docs/web-platform/element-capture). What is drawn on top of the player stays out of that view, so the boxes can sit right on the video. The whole player has to be visible for this, which is why the page fits the window without scrolling. Mind that [YouTube's player rules](https://developers.google.com/youtube/terms/required-minimum-functionality) do not allow anything on top of an embedded player.
-2. **Finding things.** A WebGPU shader shrinks each frame straight into the model's input, and [RF-DETR nano](https://github.com/roboflow/rf-detr) finds the things in it. When the computer falls behind, frames are skipped and never queued. Repeated pictures, and more than about 30 a second, are left out to spare the graphics card. In Chrome and Edge the models run in hidden frames on the page's own thread, not in workers: Chrome is trying out a feature for workers, `WebGPUMultithreadDawnWireOnWorkers`, that can lock up the whole page for good. [open-model.ts](src/lib/engine/open-model.ts) tells more. A picture holds the page up for about 5 ms at a time.
+2. **Finding things.** A WebGPU shader shrinks each frame straight into the model's input, and [RF-DETR nano](https://github.com/roboflow/rf-detr) finds the things in it. A phone uses the smaller [D-FINE nano](https://github.com/Peterande/D-FINE) on its processor, which is about four times as quick there and needs less memory. When the computer falls behind, frames are skipped and never queued. Repeated pictures, and more than about 30 a second, are left out to spare the graphics card. In Chrome and Edge the models run in hidden frames on the page's own thread, not in workers: Chrome is trying out a feature for workers, `WebGPUMultithreadDawnWireOnWorkers`, that can lock up the whole page for good. [open-model.ts](src/lib/engine/open-model.ts) tells more. A picture holds the page up for about 5 ms at a time.
 3. **Following and counting.** A small Rust core, compiled to WebAssembly, links the boxes from frame to frame, checks the patterns and keeps a log of names, places and times. When a car passes behind another one, the core remembers its full size and trusts only the edges in sight. A new pattern is replayed over the log, so counting afterwards gives the same answer as counting live. The page itself only gets the counts, the newest 60 matches and the part of the timeline it shows, so its work does not grow with the video. After a simulated hour of the busy crossing, with 42,700 matches, one update takes 1.5 ms.
 
 | Job                      | Model                                                                            | Download                                            | Licence    |
 | :----------------------- | :------------------------------------------------------------------------------- | :-------------------------------------------------- | :--------- |
 | 80 everyday things       | [RF-DETR nano](https://github.com/roboflow/rf-detr)                              | 25 MB (108 MB exact, 29 MB without a graphics card) | Apache-2.0 |
+| The same on a phone      | [D-FINE nano](https://github.com/Peterande/D-FINE)                               | 5 MB                                                | Apache-2.0 |
 | Typed words              | [OWLv2 base](https://huggingface.co/google/owlv2-base-patch16-ensemble)          | 128 MB, on first use                                | Apache-2.0 |
 | Following a marked thing | [EdgeTAM](https://huggingface.co/litert-community/MediaPipe-MaskTracker-EdgeTAM) | 37 MB, on first use                                 | Apache-2.0 |
 | Finding it after a cut   | [DINOv2 small](https://huggingface.co/facebook/dinov2-small)                     | 17 MB, on first use                                 | Apache-2.0 |
