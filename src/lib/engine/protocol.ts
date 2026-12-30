@@ -3,6 +3,15 @@
 /** Where a model runs: on the graphics card (WebGPU) or on the processor (WebAssembly). */
 export type Backend = "graphics" | "processor";
 
+/** One way of running the detector. */
+export interface Choice {
+  backend: Backend;
+  /** The full model instead of the quick one. Only a graphics card has the strength for it. */
+  exact: boolean;
+  /** The small model for phones. It runs on the processor. */
+  light: boolean;
+}
+
 /** The colour grid that travels with each answer, so the core can notice scene cuts. */
 export const GRID = { columns: 16, rows: 12 } as const;
 
@@ -35,8 +44,7 @@ export interface Effort {
   graphics: number;
 }
 
-export type ToDetector =
-  { type: "start"; backend: Backend; exact: boolean } | { type: "frame"; frame: VideoFrame; ticket: number };
+export type ToDetector = ({ type: "start" } & Choice) | { type: "frame"; frame: VideoFrame; ticket: number };
 
 export type FromDetector =
   | Progress

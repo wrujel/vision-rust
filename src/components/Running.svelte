@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { DETECTOR, megabytes } from "../lib/engine/models";
+  import { DETECTOR, detectorFile, megabytes } from "../lib/engine/models";
   import type { Session } from "../lib/session.svelte";
   import type { Use } from "../lib/usage.svelte";
 
@@ -18,8 +18,9 @@
   const rows = $derived.by(() => {
     const list: Row[] = [];
     if (detector) {
-      const version = detector.exact ? "exact" : "quick";
-      list.push({ name: `RF-DETR nano, ${version}`, does: "finds 80 kinds of things", use: uses.detector });
+      const { name } = detectorFile(detector);
+      const version = detector.light ? "" : detector.exact ? ", exact" : ", quick";
+      list.push({ name: name + version, does: "finds 80 kinds of things", use: uses.detector });
     }
     if (session.words.status.state === "ready") {
       list.push({ name: "OWLv2 base", does: "finds typed words", use: uses.words });
@@ -98,13 +99,19 @@
       The model runs on your processor.
       {#if session.avoidsCard}
         With the graphics card it can take so much memory here that the browser closes the page.
+      {:else if detector.light}
+        It is a small one for phones. A larger one can use the graphics card.
       {:else}
         That worked better than your graphics card when the page tried both. Another program may have been using the
         card then.
       {/if}
       {#if !isSwapping}
         <button type="button" class="word" onclick={() => session.tryCard()}>
-          {session.avoidsCard ? "Try the graphics card anyway" : "Try the graphics card again"}
+          {session.avoidsCard
+            ? "Try the graphics card anyway"
+            : detector.light
+              ? `Try the graphics card (${megabytes(DETECTOR.quick.bytes)} MB)`
+              : "Try the graphics card again"}
         </button>
       {/if}
     {:else if detector}

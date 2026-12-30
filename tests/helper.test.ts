@@ -4,6 +4,7 @@ import {
   candidates,
   chooseDetector,
   hasGraphicsCard,
+  QUICK,
   remember,
   startDetector,
   usualTime,
@@ -216,7 +217,7 @@ describe("Meter", () => {
 
 describe("choosing a detector", () => {
   const stopped: string[] = [];
-  const name = ({ backend, exact }: Choice) => `${backend}${exact ? " exact" : ""}`;
+  const name = ({ backend, exact, light }: Choice) => `${backend}${exact ? " exact" : ""}${light ? " light" : ""}`;
 
   /** `speeds` gives the time per frame, or a reason why it does not start. */
   const start = (speeds: Record<string, number | string>, card: string) =>
@@ -317,32 +318,61 @@ describe("choosing a detector", () => {
   describe("on a phone", () => {
     beforeEach(() => vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(pointer: coarse)" })));
 
-    it("takes the first one that works, and never holds two", async () => {
-      const visit = choose({ graphics: 400, processor: 150 });
-      expect(name(await visit.result)).toBe("graphics");
-      expect(started(visit)).toEqual(["graphics"]);
+    it("takes the small model, however slow it is, and never holds two", async () => {
+      for (let visit = 0; visit < 2; visit++) {
+        const attempt = choose({ "processor light": 900, graphics: 60, processor: 3000 });
+        expect(name(await attempt.result)).toBe("processor light");
+        expect(started(attempt)).toEqual(["processor light"]);
+      }
     });
 
-    it("stays with the processor once the graphics card has failed", async () => {
-      expect(name(await choose({ graphics: "wrong answers", processor: 3000 }).result)).toBe("processor");
-      const again = choose({ graphics: 60, processor: 3000 });
-      expect(name(await again.result)).toBe("processor");
-      expect(started(again)).toEqual(["processor"]);
+    it("has the others for the case that the small model does not run", async () => {
+      const attempt = choose({ "processor light": "wrong answers", graphics: "no", processor: 3000 });
+      expect(name(await attempt.result)).toBe("processor");
+      expect(started(attempt)).toEqual(["processor light", "graphics", "processor"]);
+    });
+
+    it("begins with the graphics card once the viewer has chosen it", async () => {
+      remember(QUICK);
+      const attempt = choose({ "processor light": 150, graphics: 60 });
+      expect(name(await attempt.result)).toBe("graphics");
+      expect(started(attempt)).toEqual(["graphics"]);
+    });
+
+    it("does not take a note from before there was a small model for the viewer's choice", async () => {
+      localStorage.setItem("vision-rust:detector:2", JSON.stringify({ backend: "graphics", exact: false }));
+      expect(name(await choose({ "processor light": 150, graphics: 60 }).result)).toBe("processor light");
+    });
+
+    it("comes back to the small model when the viewer asks and nothing else works", async () => {
+      page.noteTrial("processor, light");
+      await expect(choose({ graphics: "no", processor: "no" }).result).rejects.toThrow("no");
+      expect(name(await choose({ "processor light": 150 }).result)).toBe("processor light");
     });
   });
 
   describe("in Safari", () => {
-    const useSafari = (maxTouchPoints: number) =>
+    const useSafari = (maxTouchPoints: number) => {
       vi.stubGlobal("navigator", { vendor: "Apple Computer, Inc.", maxTouchPoints });
+      vi.stubGlobal("matchMedia", () => ({ matches: maxTouchPoints > 0 }));
+    };
 
     it("leaves the graphics card of an iPhone alone until the viewer has tried it", async () => {
       useSafari(5);
-      const visit = choose({ graphics: 60, processor: 700 });
+      const visit = choose({ "processor light": "wrong answers", graphics: 60, processor: 700 });
       expect(name(await visit.result)).toBe("processor");
-      expect([started(visit), avoidsCard()]).toEqual([["processor"], true]);
-      remember({ backend: "graphics", exact: false });
-      expect(name(await choose({ graphics: 60, processor: 700 }).result)).toBe("graphics");
+      expect([started(visit), avoidsCard()]).toEqual([["processor light", "processor"], true]);
+      remember(QUICK);
+      expect(name(await choose({ "processor light": 120, graphics: 60 }).result)).toBe("graphics");
       expect(avoidsCard()).toBe(false);
+    });
+
+    it("goes on with the older model when an iPhone closed the page over the small one", async () => {
+      useSafari(5);
+      page.noteTrial("processor, light");
+      const attempt = choose({ "processor light": 120, graphics: 60, processor: 700 });
+      expect(name(await attempt.result)).toBe("processor");
+      expect(started(attempt)).toEqual(["processor"]);
     });
 
     it("uses the graphics card of a Mac", async () => {
@@ -398,7 +428,7 @@ describe("choosing a detector", () => {
 });
 
 describe("starting a detector", () => {
-  const choice: Choice = { backend: "processor", exact: false };
+  const choice: Choice = { backend: "processor", exact: false, light: true };
   let worker: FakeWorker;
 
   let page: ReturnType<typeof usePage>;
@@ -448,11 +478,11 @@ describe("starting a detector", () => {
       () => {},
       () => {},
     );
-    expect(page.trial).toBe("processor");
+    expect(page.trial).toBe("processor, light");
     worker.say({ type: "ready", backend: "processor", card: "", milliseconds: 144 });
     await started;
     await vi.advanceTimersByTimeAsync(50_000);
-    expect(page.trial).toBe("processor");
+    expect(page.trial).toBe("processor, light");
     await vi.advanceTimersByTimeAsync(15_000);
     expect(page.trial).toBeNull();
     vi.useRealTimers();

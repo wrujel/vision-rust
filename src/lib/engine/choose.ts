@@ -1,17 +1,13 @@
-import type { Backend, FromDetector, ToDetector } from "./protocol";
+import type { Choice, FromDetector, ToDetector } from "./protocol";
 import { isKept, NO_CONNECTION } from "./download";
 import { Helper, type Status } from "./helper";
 import { detectorFile } from "./models";
 import { openModel } from "./open-model";
 import { takeCulprit, Trial } from "./trial";
 
+export type { Choice } from "./protocol";
 export type DetectorHelper = Helper<ToDetector, FromDetector>;
 export type DetectorAnswer = Extract<FromDetector, { type: "answer" }>;
-
-export interface Choice {
-  backend: Backend;
-  exact: boolean;
-}
 
 export interface Running extends Choice {
   helper: DetectorHelper;
@@ -37,7 +33,14 @@ const REMEMBERED = "vision-rust:detector:2";
 const CLOSED =
   "The browser closed this page the last time, most likely because memory ran out. Closing other tabs can help.";
 
-const nameOf = ({ backend, exact }: Choice) => `${backend}${exact ? ", exact" : ""}`;
+const PROCESSOR: Choice = { backend: "processor", exact: false, light: false };
+/** For phones. */
+const LIGHT: Choice = { backend: "processor", exact: false, light: true };
+/** For graphics cards. */
+export const QUICK: Choice = { backend: "graphics", exact: false, light: false };
+export const EXACT: Choice = { backend: "graphics", exact: true, light: false };
+
+const nameOf = ({ backend, exact, light }: Choice) => `${backend}${exact ? ", exact" : ""}${light ? ", light" : ""}`;
 
 /** Phones and tablets. A page gets little memory there, and what it fetches may cost money. */
 const isHandheld = () => globalThis.matchMedia?.("(pointer: coarse)").matches ?? false;
@@ -45,13 +48,20 @@ const isHandheld = () => globalThis.matchMedia?.("(pointer: coarse)").matches ??
 /** iPhones and iPads, where every browser is Safari inside. A Mac has no touch screen. */
 const isAppleHandheld = () => navigator.maxTouchPoints > 1 && navigator.vendor.startsWith("Apple");
 
-/** Which ways of running the detector are worth trying here, best guess first. */
+/**
+ * Which ways of running the detector are worth trying here, best guess first.
+ *
+ * A phone begins with the small model. The others come after it for the case that it does not run, or before
+ * it when the viewer has chosen the graphics card. A note without a word about the small model is from before
+ * there was one, when the page itself chose the card.
+ */
 export function candidates(hasGraphics: boolean, exact: boolean, remembered: Partial<Choice>): Choice[] {
-  const list: Choice[] = [];
-  if (hasGraphics) list.push({ backend: "graphics", exact });
-  if (hasGraphics && exact) list.push({ backend: "graphics", exact: false });
-  list.push({ backend: "processor", exact: false });
-  return list.toSorted((a, b) => Number(b.backend === remembered.backend) - Number(a.backend === remembered.backend));
+  const card = !hasGraphics ? [] : exact ? [EXACT, QUICK] : [QUICK];
+  if (isHandheld()) {
+    const wantsCard = remembered.backend === "graphics" && remembered.light === false;
+    return wantsCard ? [...card, LIGHT, PROCESSOR] : [LIGHT, ...card, PROCESSOR];
+  }
+  return remembered.backend === "processor" ? [PROCESSOR, ...card] : [...card, PROCESSOR];
 }
 
 /** A graphics card that is only imitated in software is slower than the processor itself. */
@@ -81,8 +91,8 @@ function note(news: Memory): void {
 }
 
 /** The next visit begins with this one. */
-export function remember({ backend, exact }: Choice): void {
-  note({ backend, exact });
+export function remember({ backend, exact, light }: Choice): void {
+  note({ backend, exact, light });
 }
 
 /** Lets the page start this way by itself again. */
@@ -106,11 +116,11 @@ function isRisky(choice: Choice): boolean {
 }
 
 /** Whether the page leaves a graphics card alone that it could try. */
-export const avoidsCard = () => isRisky({ backend: "graphics", exact: false });
+export const avoidsCard = () => isRisky(QUICK);
 
 /** Notes how quick something was just now, and tells how quick it has ever been on this computer. */
-export function usualTime({ backend, exact, card, milliseconds }: Omit<Running, "helper" | "usual">): number {
-  const name = `${card || backend}${exact ? ", exact" : ""}`;
+export function usualTime({ card, milliseconds, ...choice }: Omit<Running, "helper" | "usual">): number {
+  const name = card ? `${card}${choice.exact ? ", exact" : ""}` : nameOf(choice);
   const { best = {} } = recall();
   const usual = Math.min(milliseconds, best[name] ?? milliseconds);
   note({ best: { ...best, [name]: usual } });
@@ -165,7 +175,8 @@ export async function chooseDetector(
 ): Promise<Running> {
   const culprit = takeCulprit();
   if (culprit) note({ fatal: [...new Set([...(recall().fatal ?? []), culprit])] });
-  const safe = candidates(hasGraphics, exact, recall()).filter((choice) => !isRisky(choice));
+  const all = candidates(hasGraphics, exact, recall());
+  const safe = all.filter((choice) => !isRisky(choice));
 
   let best: Running | null = null;
   let problem = safe.length > 0 ? "This browser cannot run the detector." : CLOSED;
@@ -190,8 +201,8 @@ export async function chooseDetector(
   }
   if (!best) {
     // It stops here, because a page that starts again by itself would be closed again and again. When the
-    // viewer asks for it, the processor gets another chance: it needs the least memory.
-    trustAgain("processor");
+    // viewer asks for it, the first one for the processor gets another chance: it needs the least memory.
+    trustAgain(nameOf(all.find(({ backend }) => backend === "processor")!));
     throw new Error(problem);
   }
   // One that only stands in for a file that did not arrive is no choice for the next visit.

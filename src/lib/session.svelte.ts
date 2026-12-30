@@ -13,7 +13,9 @@ import {
 import {
   avoidsCard,
   chooseDetector,
+  EXACT,
   hasGraphicsCard,
+  QUICK,
   remember,
   startDetector,
   type Choice,
@@ -367,12 +369,12 @@ export class Session {
 
   /** Swaps the quick detector for the exact one or back. */
   async useExact(exact: boolean): Promise<void> {
-    if (this.#running?.backend === "graphics") await this.#swap({ backend: "graphics", exact });
+    if (this.#running?.backend === "graphics") await this.#swap(exact ? EXACT : QUICK);
   }
 
   /** Moves from the processor to the graphics card, if that is quicker by now. */
   async tryCard(): Promise<void> {
-    if (this.#running?.backend === "processor") await this.#swap({ backend: "graphics", exact: false });
+    if (this.#running?.backend === "processor") await this.#swap(QUICK);
   }
 
   /** Puts another detector in the place of this one, which works on until the new one is ready. */
@@ -448,7 +450,8 @@ export class Session {
     this.#running = running;
     this.#startedAt = performance.now();
     this.#worked = 0;
-    this.detector = { backend: running.backend, exact: running.exact, card: running.card };
+    const { backend, exact, light, card } = running;
+    this.detector = { backend, exact, light, card };
     this.status = { state: "ready" };
   }
 

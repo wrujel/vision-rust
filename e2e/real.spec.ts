@@ -19,21 +19,41 @@ test.describe("@real", () => {
     await expect.poll(() => video.evaluate((node: HTMLVideoElement) => node.ended), { timeout: 60_000 }).toBe(true);
   }
 
-  /**
-   * Counted by hand, frame by frame: 15 vehicles cross the line of the sample, 11 to the right and
-   * 4 to the left. Four of them pass behind a nearer car, and one of those cannot be seen at all
-   * while it crosses. A computer that skips frames may miss one more.
-   */
-  test("counts the vehicles in the sample like a person does", async ({ page }) => {
+  /** What stands on the line of the sample after it was watched once. */
+  async function countVehicles(page: Page) {
     await page.goto("/");
     await watchSample(page);
     const text = (await page.locator(".pattern .count").textContent())!.replace(/\s+/g, " ").trim();
     console.log(`counted: ${text}; speed: ${(await page.locator(".readout").textContent())!.trim()}`);
     const [, right] = /(\d+) right/.exec(text)!;
     const [, left] = /(\d+) left/.exec(text)!;
-    expect(Number(right)).toBeGreaterThanOrEqual(9);
-    expect(Number(right)).toBeLessThanOrEqual(11);
-    expect(Number(left)).toBe(4);
+    return { right: Number(right), left: Number(left) };
+  }
+
+  /**
+   * Counted by hand, frame by frame: 15 vehicles cross the line of the sample, 11 to the right and
+   * 4 to the left. Four of them pass behind a nearer car, and one of those cannot be seen at all
+   * while it crosses. A computer that skips frames may miss one more.
+   */
+  test("counts the vehicles in the sample like a person does", async ({ page }) => {
+    const { right, left } = await countVehicles(page);
+    expect(right).toBeGreaterThanOrEqual(9);
+    expect(right).toBeLessThanOrEqual(11);
+    expect(left).toBe(4);
+  });
+
+  test.describe("on a phone", () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+    /** The small model runs on the processor and looks a few times a second, so it may be off by one more. */
+    test("counts them almost as well", async ({ page }) => {
+      const { right, left } = await countVehicles(page);
+      await expect(page.locator(".readout")).toContainText("with D-FINE nano on your processor");
+      expect(right).toBeGreaterThanOrEqual(8);
+      expect(right).toBeLessThanOrEqual(11);
+      expect(left).toBeGreaterThanOrEqual(3);
+      expect(left).toBeLessThanOrEqual(5);
+    });
   });
 
   test("finds typed words, and patterns work with them", async ({ page }) => {

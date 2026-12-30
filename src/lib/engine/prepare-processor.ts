@@ -13,19 +13,21 @@ export function toPlanes(pixels: Uint8ClampedArray, planes: Float32Array): void 
 /** Averages the planes into the small colour grid, looking at every second pixel. */
 export function toGrid(planes: Float32Array, size: number): Float32Array<ArrayBuffer> {
   const grid = new Float32Array(GRID.columns * GRID.rows * 3);
+  // Not every size can be divided evenly, so some cells hold a few pixels more than others.
+  const amounts = new Uint32Array(GRID.columns * GRID.rows);
   const [w, h, plane] = [size / GRID.columns, size / GRID.rows, size * size];
-  const share = 4 / (w * h);
   for (let y = 0; y < size; y += 2) {
     const row = Math.floor(y / h) * GRID.columns;
     for (let x = 0; x < size; x += 2) {
-      const cell = (row + Math.floor(x / w)) * 3;
+      const cell = row + Math.floor(x / w);
       const i = y * size + x;
-      grid[cell]! += planes[i]! * share;
-      grid[cell + 1]! += planes[i + plane]! * share;
-      grid[cell + 2]! += planes[i + 2 * plane]! * share;
+      grid[cell * 3]! += planes[i]!;
+      grid[cell * 3 + 1]! += planes[i + plane]!;
+      grid[cell * 3 + 2]! += planes[i + 2 * plane]!;
+      amounts[cell]! += 1;
     }
   }
-  return grid;
+  return grid.map((sum, i) => sum / amounts[Math.floor(i / 3)]!);
 }
 
 /** Does with a canvas what `GraphicsPreparer` does on the graphics card. */

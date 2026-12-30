@@ -1,4 +1,4 @@
-import type { Backend } from "./protocol";
+import type { Choice } from "./protocol";
 
 /**
  * Every model file the app can load, pinned to an exact version. `bytes` is checked after the
@@ -12,10 +12,19 @@ export interface ModelFile {
   bytes: number;
 }
 
+export interface DetectorFile extends ModelFile {
+  name: string;
+  /** The detector looks at a square picture of this many pixels. */
+  size: number;
+  /** The usual number of each of its names, where it counts them in its own way. */
+  numbers?: readonly number[];
+}
+
 const hub = (repo: string, version: string, path: string) =>
   `https://huggingface.co/${repo}/resolve/${version}/${path}`;
 
 const RF_DETR = ["onnx-community/rfdetr_nano-ONNX", "eae21cee0687a91bcf9fa071605c48d7705d2d91"] as const;
+const D_FINE = ["onnx-community/dfine-nano-coco-ONNX", "89df95b0e8575ff9879f13351bafe69bbe8e6823"] as const;
 const OWL = ["onnx-community/owlv2-base-patch16-ensemble-ONNX", "7516a13d8548c538079085d51907b8921e490dc8"] as const;
 const DINO = ["onnx-community/dinov2-small-ONNX", "08c606e3123472a388efa59181b677d428f69bbd"] as const;
 const EDGE_TAM = [
@@ -23,22 +32,44 @@ const EDGE_TAM = [
   "c9daf43c6af40a0670c414c0173218f5c67d0ab5",
 ] as const;
 
-/** RF-DETR nano: 80 everyday things. */
+const RF_DETR_NANO = { name: "RF-DETR nano", size: 384 };
+
+/**
+ * The 80 names have the numbers of the original COCO list, which runs to 90 and has gaps. D-FINE counts
+ * without the gaps. This is what its numbers stand for.
+ */
+const GAPS = new Set([12, 26, 29, 30, 45, 66, 68, 69, 71, 83]);
+export const WITHOUT_GAPS = Array.from({ length: 90 }, (_, i) => i + 1).filter((number) => !GAPS.has(number));
+
+/** They all find the same 80 everyday things. */
 export const DETECTOR = {
   /** Small and quick to load. Boxes are a little less exact. */
-  quick: { url: hub(...RF_DETR, "onnx/model_q4.onnx"), bytes: 25_036_973 },
+  quick: { ...RF_DETR_NANO, url: hub(...RF_DETR, "onnx/model_q4.onnx"), bytes: 25_036_973 },
   /** The full model. */
-  exact: { url: hub(...RF_DETR, "onnx/model.onnx"), bytes: 108_074_865 },
+  exact: { ...RF_DETR_NANO, url: hub(...RF_DETR, "onnx/model.onnx"), bytes: 108_074_865 },
   /** For computers without a usable graphics card. */
-  processor: { url: hub(...RF_DETR, "onnx/model_quantized.onnx"), bytes: 28_826_010 },
-} satisfies Record<string, ModelFile>;
+  processor: { ...RF_DETR_NANO, url: hub(...RF_DETR, "onnx/model_quantized.onnx"), bytes: 28_826_010 },
+  /**
+   * For phones: it takes a quarter of the time of the one above and sees nearly as much. Pictures may have any
+   * size, in steps of 32 pixels. In a larger one it sees more, but takes longer, and the boxes trail behind.
+   *
+   * Do not take `model_int8.onnx` or `model_quantized.onnx` instead: on the processor they take two to five
+   * times as long. The older repository `dfine_n_coco-ONNX` loads without an error and then misses most things.
+   */
+  light: {
+    name: "D-FINE nano",
+    size: 448,
+    numbers: WITHOUT_GAPS,
+    url: hub(...D_FINE, "onnx/model_uint8.onnx"),
+    bytes: 4_807_428,
+  },
+} satisfies Record<string, DetectorFile>;
 
-/** The file that this way of running the detector needs. */
-export const detectorFile = ({ backend, exact }: { backend: Backend; exact: boolean }): ModelFile =>
-  backend === "processor" ? DETECTOR.processor : exact ? DETECTOR.exact : DETECTOR.quick;
-
-/** The detector looks at a square picture of this many pixels. */
-export const DETECTOR_SIZE = 384;
+/** What this way of running the detector needs. */
+export const detectorFile = ({ backend, exact, light }: Choice): DetectorFile => {
+  if (light) return DETECTOR.light;
+  return backend === "processor" ? DETECTOR.processor : exact ? DETECTOR.exact : DETECTOR.quick;
+};
 
 /** OWLv2: finds typed words. */
 export const WORDS = {

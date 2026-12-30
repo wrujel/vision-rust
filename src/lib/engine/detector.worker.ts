@@ -1,13 +1,14 @@
-/** Finds 80 kinds of everyday things in single frames with RF-DETR nano. */
+/** Finds 80 kinds of everyday things in single frames, with one of the detectors in `models.ts`. */
 import { findMistake, PHOTO } from "./check";
 import { download } from "./download";
 import { countGraphicsMemory } from "./graphics-memory";
-import { DETECTOR_SIZE, detectorFile } from "./models";
+import { detectorFile, type DetectorFile } from "./models";
 import { buildSession, graphicsDevice, loadOrt, type Ort } from "./ort";
 import { forgive, openPort, reasonOf, watchForLoss } from "./port";
 import { GraphicsPreparer } from "./prepare-graphics";
 import { ProcessorPreparer } from "./prepare-processor";
-import type { Backend, FromDetector, ToDetector } from "./protocol";
+import type { Choice, FromDetector, ToDetector } from "./protocol";
+import { renumber } from "./renumber";
 import { Sparing } from "./sparing";
 
 interface Answer {
@@ -26,14 +27,13 @@ interface Looker {
 const port = openPort<ToDetector, FromDetector>((error) => ({ type: "failed", message: reasonOf(error) }));
 const mayFail = forgive(() => port.send({ type: "skipped" }));
 const graphicsMemory = countGraphicsMemory();
-const SHAPE = [1, 3, DETECTOR_SIZE, DETECTOR_SIZE];
 
 let looker: Looker | null = null;
 const sparing = new Sparing<Answer>();
 
 port.listen(async (message) => {
   if (message.type === "start") {
-    await start(message.backend, message.exact);
+    await start(message);
     return;
   }
   const { frame, ticket } = message;
@@ -61,8 +61,9 @@ port.listen(async (message) => {
   });
 });
 
-async function start(backend: Backend, exact: boolean): Promise<void> {
-  const file = detectorFile({ backend, exact });
+async function start(choice: Choice): Promise<void> {
+  const { backend } = choice;
+  const file = detectorFile(choice);
   const [ort, photo, model] = await Promise.all([
     loadOrt(backend),
     loadPhoto(),
@@ -71,7 +72,9 @@ async function start(backend: Backend, exact: boolean): Promise<void> {
   port.send({ type: "preparing" });
   const session = await buildSession(ort, model, backend);
   const { card, ...ready } =
-    backend === "graphics" ? await onGraphicsCard(ort, session) : { ...onProcessor(ort, session), card: "" };
+    backend === "graphics"
+      ? await onGraphicsCard(ort, session, file)
+      : { ...onProcessor(ort, session, file), card: "" };
 
   // The first runs compile shaders and warm caches, so only the later ones tell the speed.
   const times: number[] = [];
@@ -96,11 +99,17 @@ async function loadPhoto(): Promise<ImageBitmap> {
   return createImageBitmap(await response.blob());
 }
 
-async function onGraphicsCard(ort: typeof Ort, session: Ort.InferenceSession): Promise<Looker & { card: string }> {
+const shapeOf = ({ size }: DetectorFile) => [1, 3, size, size];
+
+async function onGraphicsCard(
+  ort: typeof Ort,
+  session: Ort.InferenceSession,
+  file: DetectorFile,
+): Promise<Looker & { card: string }> {
   const device = await graphicsDevice(ort);
   watchForLoss(device, (message) => port.send({ type: "failed", message }));
-  const preparer = await GraphicsPreparer.create(device, { size: DETECTOR_SIZE }, true);
-  const input = ort.Tensor.fromGpuBuffer(preparer.tensor, { dataType: "float32", dims: SHAPE });
+  const preparer = await GraphicsPreparer.create(device, { size: file.size }, true);
+  const input = ort.Tensor.fromGpuBuffer(preparer.tensor, { dataType: "float32", dims: shapeOf(file) });
   const { vendor, architecture } = device.adapterInfo;
   return {
     card: [vendor, architecture].filter(Boolean).join(" "),
@@ -109,12 +118,12 @@ async function onGraphicsCard(ort: typeof Ort, session: Ort.InferenceSession): P
       frame.close();
       return preparer.readGrid();
     },
-    look: async () => read(await session.run({ [session.inputNames[0]!]: input })),
+    look: async () => read(await session.run({ [session.inputNames[0]!]: input }), file),
   };
 }
 
-function onProcessor(ort: typeof Ort, session: Ort.InferenceSession): Looker {
-  const preparer = new ProcessorPreparer(DETECTOR_SIZE);
+function onProcessor(ort: typeof Ort, session: Ort.InferenceSession, file: DetectorFile): Looker {
+  const preparer = new ProcessorPreparer(file.size);
   return {
     prepare: async (frame) => {
       preparer.prepare(frame);
@@ -122,19 +131,19 @@ function onProcessor(ort: typeof Ort, session: Ort.InferenceSession): Looker {
       return preparer.readGrid();
     },
     look: async () => {
-      const input = new ort.Tensor("float32", preparer.planes, SHAPE);
-      return read(await session.run({ [session.inputNames[0]!]: input }));
+      const input = new ort.Tensor("float32", preparer.planes, shapeOf(file));
+      return read(await session.run({ [session.inputNames[0]!]: input }), file);
     },
   };
 }
 
-function read(output: Ort.InferenceSession.OnnxValueMapType): Answer {
+function read(output: Ort.InferenceSession.OnnxValueMapType, { numbers }: DetectorFile): Answer {
   const { logits, pred_boxes: places } = output;
   if (!logits || !places) throw new Error("The model answers in an unknown form.");
   // Copies, because the runtime reuses its own memory for the next frame.
-  return {
-    scores: new Float32Array(logits.data as Float32Array),
-    boxes: new Float32Array(places.data as Float32Array),
-    names: logits.dims[2]!,
-  };
+  const boxes = new Float32Array(places.data as Float32Array);
+  const scores = logits.data as Float32Array;
+  return numbers
+    ? { boxes, ...renumber(scores, numbers) }
+    : { boxes, scores: new Float32Array(scores), names: logits.dims[2]! };
 }

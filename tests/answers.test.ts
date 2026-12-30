@@ -11,12 +11,14 @@ import {
   toUnitLength,
   type Look,
 } from "../src/lib/engine/looks";
-import { LOOKS } from "../src/lib/engine/models";
+import { DETECTOR, LOOKS, WITHOUT_GAPS } from "../src/lib/engine/models";
 import type { Ort } from "../src/lib/engine/ort";
 import { ProcessorPreparer, toGrid, toPlanes } from "../src/lib/engine/prepare-processor";
 import { GRID, type Box } from "../src/lib/engine/protocol";
 import { readWords } from "../src/lib/engine/read-words";
+import { renumber } from "../src/lib/engine/renumber";
 import { bestGuesses } from "../src/lib/guesses";
+import { NAME_GROUPS } from "../src/lib/names";
 
 const raw = (score: number) => Math.log(score / (1 - score));
 
@@ -52,6 +54,37 @@ describe("the test photo", () => {
   it("notices a model that repeats itself", () => {
     const doubles = Array.from({ length: 60 }, () => right[0]!);
     expect(findMistake(...answer([...right, ...doubles], 91, 80))).toMatch(/far too many/);
+  });
+});
+
+describe("a model that counts its names without gaps", () => {
+  it("knows the same 80 names as the page", () => {
+    expect(WITHOUT_GAPS).toHaveLength(80);
+    expect(WITHOUT_GAPS).toEqual(NAME_GROUPS.flatMap(({ labels }) => labels).toSorted((a, b) => a - b));
+  });
+
+  it("gets its scores moved to the usual numbers", () => {
+    const [car, dog, toothbrush] = [2, 16, 79];
+    const scores = new Float32Array(3 * 80).fill(-6);
+    [car, dog, toothbrush].forEach((name, guess) => (scores[guess * 80 + name] = 2));
+    const moved = renumber(scores, WITHOUT_GAPS);
+    expect(moved.names).toBe(91);
+    const best = [0, 1, 2].map((guess) => {
+      const own = moved.scores.subarray(guess * 91, (guess + 1) * 91);
+      return own.indexOf(Math.max(...own));
+    });
+    expect(best).toEqual([3, 18, 90]);
+    expect(moved.scores.filter((score) => score === -6)).toHaveLength(3 * 79);
+    expect(moved.scores[12], "a number that nothing has").toBeLessThan(-50);
+  });
+
+  it("passes the test photo with them", () => {
+    const [scores, boxes] = answer(
+      right.map((thing) => ({ ...thing, label: WITHOUT_GAPS.indexOf(thing.label) })),
+      80,
+    );
+    const moved = renumber(scores, WITHOUT_GAPS);
+    expect(findMistake(moved.scores, boxes, moved.names)).toBeNull();
   });
 });
 
@@ -321,6 +354,13 @@ describe("pictures on the processor", () => {
     const planes = new Float32Array(6);
     toPlanes(new Uint8ClampedArray([255, 0, 51, 255, 0, 255, 102, 255]), planes);
     expect([...planes].map((v) => Math.round(v * 10) / 10)).toEqual([1, 0, 0, 1, 0.2, 0.4]);
+  });
+
+  it("is right about the colours in a picture that the grid does not divide evenly", () => {
+    const { size } = DETECTOR.light;
+    expect(size % GRID.rows).not.toBe(0);
+    const planes = new Float32Array(3 * size * size).fill(0.4);
+    expect(toGrid(planes, size).every((colour) => Math.abs(colour - 0.4) < 1e-5)).toBe(true);
   });
 
   it("averages each cell of the colour grid", () => {

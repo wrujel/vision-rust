@@ -131,6 +131,26 @@ export async function useStandIns(page: Page, duration = 60): Promise<void> {
   );
 }
 
+/** Notes the names on every painting over the video. Call it before the page is opened. */
+export async function notePaintings(page: Page): Promise<{ since: () => Promise<string[][]> }> {
+  await page.addInitScript(() => {
+    const paintings: string[][] = [];
+    const { clearRect, fillText } = CanvasRenderingContext2D.prototype;
+    const isOnVideo = ({ canvas }: CanvasRenderingContext2D) => canvas.closest(".stage") !== null;
+    CanvasRenderingContext2D.prototype.clearRect = function (...area) {
+      if (isOnVideo(this)) paintings.push([]);
+      return clearRect.apply(this, area);
+    };
+    CanvasRenderingContext2D.prototype.fillText = function (...text) {
+      if (isOnVideo(this)) paintings.at(-1)?.push(text[0]);
+      return fillText.apply(this, text);
+    };
+    Object.assign(window, { paintings });
+  });
+  // Hands out everything since the last time.
+  return { since: () => page.evaluate(() => (window as unknown as { paintings: string[][] }).paintings.splice(0)) };
+}
+
 /** How many of a canvas's pixels were drawn on. */
 export function countDrawn(page: Page, selector: string): Promise<number> {
   return page.locator(selector).evaluate((node) => {

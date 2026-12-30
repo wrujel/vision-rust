@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { amountOf, megabytes } from "../lib/engine/models";
+  import { amountOf, detectorFile, megabytes } from "../lib/engine/models";
   import type { Session } from "../lib/session.svelte";
 
   interface Props {
@@ -52,7 +52,8 @@
       {:else if !session.fullyVisible}
         Waiting: scroll until the whole player is in view.
       {:else if pace.rate > 0}
-        {Math.max(1, Math.round(pace.rate))} pictures a second, {Math.round(pace.delay)} ms each, with RF-DETR nano on your
+        {Math.max(1, Math.round(pace.rate))} pictures a second, {Math.round(pace.delay)} ms each, with
+        {detectorFile(detector).name} on your
         {place}.
         {#if session.isHeldUp}
           That is slower than usual. Another program is probably using your {place}.

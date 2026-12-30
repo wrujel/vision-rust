@@ -134,6 +134,7 @@ describe("fetching a model", () => {
   it("tells sizes in round megabytes", () => {
     expect(megabytes(DETECTOR.quick.bytes)).toBe(25);
     expect(amountOf(0.5, DETECTOR.quick.bytes)).toBe("13 of 25 MB");
+    expect(amountOf(1, DETECTOR.light.bytes)).toBe("5 of 5 MB");
   });
 
   it("does not ask again for a file that is not there", async () => {
