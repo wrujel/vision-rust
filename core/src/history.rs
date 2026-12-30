@@ -218,15 +218,21 @@ impl History {
         runner
     }
 
-    /// What the log knows about a moment: everything that was there at most one step away from it.
+    /// What the log knows about a moment: everything that was there at the logged moment next to it. What
+    /// is also there on the other side is somewhere on the way from one to the other. A phone looks only a
+    /// few times a second, so these can lie far apart.
     pub fn at(&self, time: f64) -> Vec<Thing> {
         let near = |run: &&Run| time >= run.start() - RHYTHM && time <= run.end() + RHYTHM;
         let Some(run) = self.runs.iter().find(near) else { return Vec::new() };
         let after = run.moments.partition_point(|moment| moment.0 < time);
-        let distance = |index: &usize| (run.moments[*index].0 - time).abs();
-        let nearest =
-            (after.saturating_sub(1)..=after).filter(|&i| i < run.moments.len()).min_by(|a, b| distance(a).total_cmp(&distance(b)));
-        nearest.filter(|index| distance(index) <= RHYTHM).map_or_else(Vec::new, |index| run.moment(index).things)
+        let (a, b) = (run.moment(after.saturating_sub(1)), run.moment(after.min(run.moments.len() - 1)));
+        let share = if b.time > a.time { ((time - a.time) / (b.time - a.time)) as f32 } else { 0.0 };
+        let (next, other, share) = if share < 0.5 { (a, b, share) } else { (b, a, 1.0 - share) };
+        let place = |thing: Thing| {
+            let there = other.things.iter().find(|one| one.id == thing.id);
+            Thing { rect: there.map_or(thing.rect, |one| thing.rect.towards(&one.rect, share)), ..thing }
+        };
+        next.things.into_iter().map(place).collect()
     }
 
     /// Stretches of the video that were analysed, in order and joined where they meet.
@@ -403,6 +409,17 @@ mod tests {
         assert_eq!((ids(5.5), ids(20.31), ids(21.04)), (vec![1], vec![2], vec![2]));
         assert!(ids(12.0).is_empty() && ids(4.0).is_empty() && ids(21.5).is_empty());
         assert!(History::default().at(1.0).is_empty());
+    }
+
+    #[test]
+    fn remembers_what_was_there_between_two_looks_of_a_slow_phone() {
+        let mut history = History::default();
+        history.log(1.0, &[car(1, 0.1), car(2, 0.7)], &mut Vec::new());
+        history.log(1.5, &[car(1, 0.3)], &mut Vec::new());
+        let seen = |time| history.at(time).iter().map(|thing| (thing.id, (thing.rect.x * 100.0).round())).collect::<Vec<_>>();
+        assert_eq!((seen(1.0), seen(1.5)), (vec![(1, 10.0), (2, 70.0)], vec![(1, 30.0)]));
+        assert_eq!((seen(1.2), seen(1.4)), (vec![(1, 18.0), (2, 70.0)], vec![(1, 26.0)]));
+        assert_eq!((seen(0.95), seen(1.55), seen(1.6)), (vec![(1, 10.0), (2, 70.0)], vec![(1, 30.0)], vec![]));
     }
 
     #[test]

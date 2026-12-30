@@ -70,6 +70,12 @@ impl Rect {
         Rect::new(self.x - self.w * by, self.y - self.h * by, self.w * (1.0 + 2.0 * by), self.h * (1.0 + 2.0 * by))
     }
 
+    /// The box on the straight way to another one: this one at 0, the other one at 1.
+    pub fn towards(&self, other: &Rect, share: f32) -> Rect {
+        let between = |from: f32, to: f32| from + share * (to - from);
+        Rect::new(between(self.x, other.x), between(self.y, other.y), between(self.w, other.w), between(self.h, other.h))
+    }
+
     /// Space between two boxes, 0 when they touch or overlap.
     pub fn gap(&self, other: &Rect, aspect: f32) -> f32 {
         let dx = (other.x - (self.x + self.w)).max(self.x - (other.x + other.w)).max(0.0) * aspect;
@@ -146,6 +152,14 @@ mod tests {
         assert!((a.iou(&a) - 1.0).abs() < 1e-6);
         assert!((a.iou(&Rect::new(0.1, 0.0, 0.2, 0.2)) - 1.0 / 3.0).abs() < 1e-5);
         assert_eq!(a.iou(&Rect::new(0.5, 0.5, 0.2, 0.2)), 0.0);
+    }
+
+    #[test]
+    fn a_box_on_the_way_to_another_one() {
+        let (a, b) = (Rect::new(0.0, 0.2, 0.2, 0.4), Rect::new(0.4, 0.2, 0.4, 0.2));
+        assert_eq!((a.towards(&b, 0.0), a.towards(&b, 1.0)), (a, b));
+        let quarter = a.towards(&b, 0.25);
+        assert!((quarter.x - 0.1).abs() < 1e-6 && (quarter.w - 0.25).abs() < 1e-6 && (quarter.h - 0.35).abs() < 1e-6);
     }
 
     #[test]

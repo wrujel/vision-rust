@@ -13,6 +13,9 @@ const HIDES: f32 = 0.4;
 /// While a thing is partly hidden, its remembered width fades towards what is in sight, with this
 /// time constant in seconds. Otherwise one wrong, too wide box would last until it is free again.
 const WIDTH_FADE: f32 = 1.0;
+/// Two sightings are enough for a number when they are at least this many seconds apart. What a
+/// detector only imagines is gone by then.
+const APART: f64 = 0.2;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Detection {
@@ -32,7 +35,8 @@ pub struct Settings {
     pub sightings: u32,
     pub settle: f64,
     pub trust: f32,
-    /// Seconds a thing stays on screen after it was last seen.
+    /// Seconds a thing stays on screen after it was last seen. With a slow source it is longer, see
+    /// `Tracker::linger`.
     pub linger: f64,
     /// Seconds after which an unseen thing is forgotten.
     pub forget: f64,
@@ -131,7 +135,32 @@ impl Track {
 
     fn is_trusted(&self, time: f64, settings: &Settings) -> bool {
         let evidence: f32 = self.votes.iter().map(|vote| vote.1).sum();
-        self.sightings >= settings.sightings && time - self.born >= settings.settle && evidence >= settings.trust * self.frames as f32
+        let age = time - self.born;
+        let is_settled = self.sightings >= settings.sightings && age >= settings.settle;
+        (is_settled || self.sightings >= 2 && age >= APART) && evidence >= settings.trust * self.frames as f32
+    }
+}
+
+/// Seconds between the last few looks of a source. A computer looks at every picture, a phone only a
+/// few times a second.
+#[derive(Clone, Copy, Debug, Default)]
+struct Rhythm([f64; 5]);
+
+impl Rhythm {
+    fn note(&mut self, passed: f64) {
+        if self.0[0] == 0.0 {
+            // The first one has to do for all, or the first things on screen would flash.
+            self.0 = [passed; 5];
+        }
+        self.0.rotate_right(1);
+        self.0[0] = passed;
+    }
+
+    /// The second longest, so that a single hold-up changes nothing.
+    fn usual(&self) -> f64 {
+        let mut sorted = self.0;
+        sorted.sort_by(f64::total_cmp);
+        sorted[3]
     }
 }
 
@@ -158,22 +187,38 @@ pub struct Newcomer {
 pub struct Tracker {
     settings: Settings,
     tracks: Vec<Track>,
-    time: f64,
+    /// When its source looked last, unless the video has jumped or changed to another shot since.
+    looked: Option<f64>,
+    rhythm: Rhythm,
 }
 
 impl Tracker {
     pub fn new(settings: Settings) -> Self {
-        Self { settings, tracks: Vec::new(), time: 0.0 }
+        Self { settings, tracks: Vec::new(), looked: None, rhythm: Rhythm::default() }
     }
 
     /// Forgets everything followed so far.
     pub fn clear(&mut self) {
         self.tracks.clear();
+        self.looked = None;
+    }
+
+    /// Seconds a thing stays on screen after it was last seen. An answer is late: it is about a picture
+    /// from one look ago and has to last until the next one arrives. So by then it is two looks old. The
+    /// third is for a thing that was missed once, which would flash otherwise. A little more is needed
+    /// because neither pictures nor answers come evenly.
+    fn linger(&self) -> f64 {
+        self.settings.linger.max(3.3 * self.rhythm.usual() + 0.1)
+    }
+
+    /// Seconds from the last look until `time`.
+    fn since(&self, time: f64) -> f64 {
+        self.looked.map_or(0.0, |looked| (time - looked).max(0.0))
     }
 
     /// Everything that is followed now and has a number, in sight or not, and where it is at `time`.
     pub fn numbered(&self, time: f64) -> impl Iterator<Item = Sighting> + '_ {
-        let ahead = (time - self.time).max(0.0) as f32;
+        let ahead = self.since(time) as f32;
         self.tracks.iter().filter(|track| track.id != 0).map(move |track| track.at(ahead))
     }
 
@@ -189,8 +234,12 @@ impl Tracker {
     /// Takes the boxes found at `time` and returns the things that got their number just now.
     /// `number` chooses it, from what the thing is and where.
     pub fn step(&mut self, detections: &[Detection], time: f64, mut number: impl FnMut(u16, &Rect) -> u32) -> Vec<Newcomer> {
-        let passed = if self.tracks.is_empty() { 0.0 } else { (time - self.time).max(0.0) as f32 };
-        self.time = time;
+        let passed = self.since(time);
+        if passed > 0.0 {
+            self.rhythm.note(passed);
+        }
+        self.looked = Some(time);
+        let (passed, linger) = (passed as f32, self.linger());
         for track in &mut self.tracks {
             track.motion.advance(passed, track.missed > 0);
             track.frames += 1;
@@ -211,7 +260,7 @@ impl Tracker {
             }
             self.link(&mut open, &mut weak, time, |track, place, seen| {
                 let near = place.iou(&seen.whole(place));
-                (track.label() == seen.found.label && time - track.seen <= settings.linger && near >= 0.45).then_some(1.0 - near)
+                (track.label() == seen.found.label && time - track.seen <= linger && near >= 0.45).then_some(1.0 - near)
             });
         }
 
@@ -220,7 +269,7 @@ impl Tracker {
         }
         self.tracks.extend(strong.iter().map(|seen| Track::new(seen, time)));
 
-        self.tracks.retain(|t| if t.id == 0 { t.missed < 2 } else { time - t.seen <= settings.forget });
+        self.tracks.retain(|t| if t.id == 0 { t.missed < 2 } else { time - t.seen <= settings.forget.max(linger) });
         let mut newcomers = Vec::new();
         for track in &mut self.tracks {
             if track.id == 0 && track.is_trusted(time, &settings) {
@@ -233,8 +282,8 @@ impl Tracker {
 
     /// Everything to show at `time`. A slow source is carried forward along its last known path.
     pub fn visible(&self, time: f64) -> impl Iterator<Item = Sighting> + '_ {
-        let ahead = (time - self.time).max(0.0) as f32;
-        self.tracks.iter().filter(move |t| t.id != 0 && (time - t.seen).abs() <= self.settings.linger).map(move |t| t.at(ahead))
+        let (ahead, linger) = (self.since(time) as f32, self.linger());
+        self.tracks.iter().filter(move |t| t.id != 0 && (time - t.seen).abs() <= linger).map(move |t| t.at(ahead))
     }
 
     /// Pairs open tracks with boxes and takes the matched ones off both lists.
@@ -339,6 +388,64 @@ mod tests {
             assert_eq!((shown.len(), run.last_id), (1, 1), "at {fps} frames a second");
             assert_eq!((shown[0].id, shown[0].label), (1, CAR));
         }
+    }
+
+    /// Every answer arrives one look late. Until then the screen goes by the one before.
+    fn watch_slowly(settings: Settings, took: f64, seen: impl Fn(usize) -> bool) -> Vec<usize> {
+        let mut run = Run::new(settings, 1.0 / took);
+        let mut shown = Vec::new();
+        for look in 0..12 {
+            let car = [at(0.1 + 0.1 * (look as f64 * took) as f32, 0.5, 0.9, CAR)];
+            run.frame(if seen(look) { &car } else { &[] });
+            shown.extend((0..10).map(|step| run.tracker.visible(run.time + took * (1.0 + f64::from(step) / 10.0)).count()));
+        }
+        assert_eq!(run.last_id, 1, "with {took} seconds a look");
+        shown
+    }
+
+    #[test]
+    fn a_thing_does_not_flash_between_slow_answers() {
+        for took in [0.03, 0.1, 0.25, 0.5, 1.0] {
+            let shown = watch_slowly(Settings::LIVE, took, |_| true);
+            let first = shown.iter().position(|&count| count > 0).expect("it is shown");
+            assert!(shown[first..].iter().all(|&count| count == 1), "with {took} seconds a look: {shown:?}");
+            assert!((first / 10) as f64 * took <= 0.2_f64.max(took), "believed after look {} of {took} seconds", first / 10);
+        }
+    }
+
+    #[test]
+    fn one_miss_does_not_make_a_thing_flash() {
+        for took in [0.03, 0.1, 0.25, 0.5] {
+            let shown = watch_slowly(Settings::LIVE, took, |look| look != 8);
+            assert!(shown[60..].iter().all(|&count| count == 1), "with {took} seconds a look: {shown:?}");
+        }
+    }
+
+    #[test]
+    fn a_thing_that_is_gone_leaves_the_screen_soon() {
+        for (took, most) in [(0.03, 0.26), (0.1, 0.45), (0.5, 1.8)] {
+            let mut run = Run::new(Settings::LIVE, 1.0 / took);
+            for _ in 0..10 {
+                run.frame(&[at(0.5, 0.5, 0.9, CAR)]);
+            }
+            let seen = run.time;
+            while run.time - seen < most {
+                run.frame(&[]);
+            }
+            assert_eq!(run.tracker.visible(run.time).count(), 0, "with {took} seconds a look");
+        }
+    }
+
+    #[test]
+    fn a_single_hold_up_does_not_make_things_stay() {
+        let mut run = Run::new(Settings::LIVE, 30.0);
+        for _ in 0..15 {
+            run.frame(&[at(0.5, 0.5, 0.9, CAR)]);
+        }
+        run.time += 1.0;
+        run.frame(&[at(0.5, 0.5, 0.9, CAR)]);
+        assert_eq!(run.tracker.visible(run.time + 0.24).count(), 1);
+        assert_eq!(run.tracker.visible(run.time + 0.27).count(), 0);
     }
 
     #[test]

@@ -527,6 +527,34 @@ mod tests {
     }
 
     #[test]
+    fn on_a_slow_phone_everything_stays_on_screen_while_the_video_goes_round() {
+        let mut engine = Engine::default();
+        // Half a second for every picture. A car drives past and is back at the start after 4 seconds.
+        let look = |engine: &mut Engine, time: f64| {
+            engine.arrive(&[], time, 1.78);
+            engine.see(Source::Live, &[car(0.05 + 0.2 * time as f32)], time);
+            engine.show(time);
+        };
+        for round in 0..2 {
+            for picture in 0..80 {
+                let now = f64::from(picture) / 20.0;
+                // The answer that is here by now is about a picture from half a second ago.
+                if picture % 10 == 0 && picture > 0 {
+                    look(&mut engine, now - 0.5);
+                }
+                let shown = engine.peek(now);
+                // It takes two looks to believe in the car, and the second answer is here after a second.
+                // The next time round, the log knows it from the second look on.
+                if now >= if round == 0 { 1.0 } else { 0.5 } {
+                    assert_eq!(shown.len(), 1, "round {round}, at {now}");
+                    let off = shown[0].1.rect.x - (0.05 + 0.2 * now as f32);
+                    assert!(shown[0].1.id == 1 && off.abs() < 0.03, "round {round}, at {now}: number {}, off by {off}", shown[0].1.id);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn slow_models_join_the_same_screen() {
         let mut engine = Engine::default();
         let word = |x| Detection { rect: Rect::new(x, 0.1, 0.1, 0.1), score: 0.6, label: 1000 };
