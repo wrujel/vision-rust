@@ -5,6 +5,8 @@ const SHELF = "vision-rust-models-1";
 const STALL = 15_000;
 /** So many times in a row a download may get stuck without anything new. */
 const TRIES = 3;
+/** The reason that is given when the line stays dead. Another file would not arrive either. */
+export const NO_CONNECTION = "Its file could not be fetched. Check your connection.";
 
 /** `caches` is missing on pages that are not secure. The app then simply downloads again. */
 async function openShelf(): Promise<Cache | null> {
@@ -25,7 +27,11 @@ async function read(file: ModelFile, bytes: Uint8Array, got: { bytes: number }, 
     if (!response.ok || !response.body) throw new Error(`Its file could not be fetched (${response.status}).`);
     // Not every server can go on in the middle.
     if (response.status !== 206) got.bytes = 0;
-    for await (const chunk of response.body) {
+    // Not with `for await`: on an iPhone that fails before iOS 27, and the file was asked for again and again.
+    const reader = response.body.getReader();
+    for (;;) {
+      const { done, value: chunk } = await reader.read();
+      if (done) return;
       clearTimeout(timer);
       timer = setTimeout(() => stop.abort(), STALL);
       if (got.bytes + chunk.length > bytes.length) throw new Error("Its file is larger than expected.");
@@ -35,6 +41,8 @@ async function read(file: ModelFile, bytes: Uint8Array, got: { bytes: number }, 
     }
   } finally {
     clearTimeout(timer);
+    // What nobody reads any more would still be fetched to the end.
+    stop.abort();
   }
 }
 
@@ -66,7 +74,7 @@ export async function download(file: ModelFile, onProgress: (share: number) => v
       if (error instanceof Error && error.message.startsWith("Its file")) throw error;
     }
     failures = got.bytes > before ? 0 : failures + 1;
-    if (failures === TRIES) throw new Error("Its file could not be fetched. Check your connection.");
+    if (failures === TRIES) throw new Error(NO_CONNECTION);
   }
 
   // A full disk or a private window must not stop the app: the file is in memory already.

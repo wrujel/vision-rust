@@ -9,13 +9,15 @@ interface Speeds {
   most?: number;
   /** Loads for as long as `tellStart` says. */
   waits?: boolean;
+  /** So many milliseconds pass until the one on the graphics card is ready. */
+  takes?: number;
 }
 
 /**
  * Takes the place of the detector. In every picture it "sees" one car that drives from left to
  * right and back in 4 seconds, and a dog that sits still.
  */
-const detector = ({ graphics, processor, card = "stand-in", most = 1e9, waits = false }: Speeds) => `
+const detector = ({ graphics, processor, card = "stand-in", most = 1e9, waits = false, takes = 0 }: Speeds) => `
   const NAMES = 91, GUESSES = 4;
   const started = performance.now();
   let delay = 0, pictures = 0;
@@ -26,6 +28,7 @@ const detector = ({ graphics, processor, card = "stand-in", most = 1e9, waits = 
       const ready = { type: "ready", backend: data.backend, card, milliseconds };
       postMessage({ type: "loading", share: ${waits ? 0 : 1}, bytes: 25e6 });
       if (${waits}) new BroadcastChannel("start").onmessage = ({ data: news }) => postMessage(news.type === "ready" ? ready : news);
+      else if (${takes} && data.backend === "graphics") setTimeout(() => postMessage(ready), ${takes});
       else postMessage(ready);
       return;
     }
@@ -96,11 +99,12 @@ export async function replaceDetector(page: Page, pick: () => string | null): Pr
   await page.route(/model\.html\?detector/, answer("text/html", inFrame));
 }
 
-/** Every detector that starts from now on is as quick as this. */
-export async function useDetector(page: Page, speeds: Speeds, ...later: Speeds[]): Promise<void> {
+/** Every detector that starts from now on is as quick as this. The answer counts how many did. */
+export async function useDetector(page: Page, speeds: Speeds, ...later: Speeds[]): Promise<{ starts: number }> {
   const all = [speeds, ...later];
-  let starts = 0;
-  await replaceDetector(page, () => detector(all[Math.min(starts++, all.length - 1)]!));
+  const count = { starts: 0 };
+  await replaceDetector(page, () => detector(all[Math.min(count.starts++, all.length - 1)]!));
+  return count;
 }
 
 /** Tells a detector that `waits` how its start goes on. It ends with `ready`. */

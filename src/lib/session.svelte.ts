@@ -11,6 +11,7 @@ import {
   type Thread,
 } from "./core/types";
 import {
+  avoidsCard,
   chooseDetector,
   hasGraphicsCard,
   remember,
@@ -44,8 +45,11 @@ const REPORT_RHYTHM = 200;
 const LOOK_BACK_SHARE = 5;
 /** Milliseconds between two looks at how everything is doing. */
 const PULSE = 1000;
-/** Without a picture or an answer for this many milliseconds, something is stuck and gets restarted. */
-const STUCK = { picture: 4000, answer: 10_000 };
+/**
+ * Without a picture or an answer for this many milliseconds, something is stuck and gets restarted. Some
+ * phones need seconds for every picture. There an answer may take so many times as long as in the test.
+ */
+const STUCK = { picture: 4000, answer: 10_000, times: 10 };
 /**
  * The detector is held up by another program when it takes so many times longer than usual, and at
  * least so many milliseconds a picture, for so many seconds.
@@ -53,8 +57,12 @@ const STUCK = { picture: 4000, answer: 10_000 };
 const HELD_UP = { times: 3, least: 100, seconds: 3 };
 /** Nobody reads a question and answers it in fewer milliseconds. Then the browser itself said no. */
 const NOBODY_ASKED = 250;
-/** A detector that fails more often than this within a minute will not get better by trying again. */
-const MOST_RESTARTS = 2;
+/**
+ * A detector that fails more often than this in a row will not get better by trying again. A new row begins
+ * once one has given answers for so many milliseconds. The time that a start takes does not count: on a
+ * phone that alone can be a minute, and the page would start over forever.
+ */
+const RESTARTS = { most: 2, steady: 60_000 };
 
 export type Trail = { time: number; x: number; y: number }[];
 
@@ -67,6 +75,12 @@ interface Sent {
   aspect: number;
   visit: number;
   at: number;
+}
+
+/** Done as soon as somebody looks at the page. */
+async function untilSeen(): Promise<void> {
+  if (!document.hidden) return;
+  await new Promise((seen) => document.addEventListener("visibilitychange", seen, { once: true }));
 }
 
 /** One visit: what plays, what was found, which patterns count. */
@@ -93,6 +107,8 @@ export class Session {
   isStarting = $state(true);
   /** Whether the browser offers a graphics card, also when the detector does not run on it. */
   hasCard = $state(false);
+  /** Whether the graphics card is left alone, because it could bring the whole page down. */
+  avoidsCard = $state(false);
   /** Whether another program takes so much of the computer that the detector is much slower than usual. */
   isHeldUp = $state(false);
   readonly usage = new Usage();
@@ -148,8 +164,14 @@ export class Session {
   #pulse: ReturnType<typeof setInterval> | undefined;
   /** When the last picture came in, or when one could last not be expected. */
   #lastPicture = 0;
-  /** When the detector had to be restarted. */
-  #restarts: number[] = [];
+  #lastPulse = 0;
+  /** Since when the page is awake. On a locked phone it sleeps, and nobody can answer. */
+  #awakeSince = 0;
+  /** How many times in a row the detector has failed. */
+  #failures = 0;
+  /** When this detector was put to work, and for how many milliseconds it has given answers since. */
+  #startedAt = 0;
+  #worked = 0;
   /** For how many seconds the detector has been much slower than usual. */
   #slowSeconds = 0;
   readonly #inks = new Map<number, number>();
@@ -165,6 +187,7 @@ export class Session {
   /** Loads the core and the detector while the video waits. After a failure it can be called again. */
   async prepare(): Promise<void> {
     this.isStarting = true;
+    this.#failures = 0;
     this.source?.pause();
     this.status = { state: "loading", share: 0 };
     try {
@@ -174,9 +197,7 @@ export class Session {
       }
       await this.#startDetector(false);
       // Whoever went to another tab meanwhile should not miss the beginning.
-      if (document.hidden) {
-        await new Promise((seen) => document.addEventListener("visibilitychange", seen, { once: true }));
-      }
+      await untilSeen();
       this.isStarting = false;
       this.#play();
     } catch (error) {
@@ -414,15 +435,19 @@ export class Session {
     this.hasCard = await hasGraphicsCard();
     const running = await chooseDetector(
       exact,
-      this.hasCard,
+      // After two failures in a row the graphics card is left out. The processor may still do it.
+      this.hasCard && this.#failures < 2,
       (status) => this.#onStatus(status),
       (answer, from) => this.#onAnswer(answer, from),
     );
+    this.avoidsCard = avoidsCard();
     this.#use(running);
   }
 
   #use(running: Running): void {
     this.#running = running;
+    this.#startedAt = performance.now();
+    this.#worked = 0;
     this.detector = { backend: running.backend, exact: running.exact, card: running.card };
     this.status = { state: "ready" };
   }
@@ -436,14 +461,16 @@ export class Session {
     const { exact, helper } = this.#running;
     this.#running = null;
     helper.stop();
-    const now = performance.now();
-    this.#restarts = [...this.#restarts.filter((at) => now - at < 60_000), now];
-    if (this.#restarts.length > MOST_RESTARTS) {
+    this.#failures = this.#worked > RESTARTS.steady ? 1 : this.#failures + 1;
+    if (this.#failures > RESTARTS.most) {
       this.status = status;
       return;
     }
     this.status = { state: "preparing" };
-    this.#startDetector(exact).catch((error: Error) => (this.status = { state: "failed", message: error.message }));
+    // A phone closes pages in the background first of all when they take much memory.
+    untilSeen()
+      .then(() => this.#startDetector(exact))
+      .catch((error: Error) => (this.status = { state: "failed", message: error.message }));
   }
 
   #open(source: VideoSource): void {
@@ -529,7 +556,9 @@ export class Session {
   #onAnswer(answer: DetectorAnswer, from: DetectorHelper): void {
     const [core, sent] = [this.#core, this.#sent];
     if (!core || !sent || sent.helper !== from || sent.ticket !== answer.ticket || sent.visit !== this.#visit) return;
-    this.usage.note("detector", performance.now() - sent.at, answer.milliseconds, answer.graphics);
+    const now = performance.now();
+    this.#worked = now - this.#startedAt;
+    this.usage.note("detector", now - sent.at, answer.milliseconds, answer.graphics);
     this.usage.time(() => this.#take(answer, sent, core));
     this.#catchUp(sent.announced);
   }
@@ -558,10 +587,18 @@ export class Session {
     this.usage.refresh();
     this.#compareWithUsual();
 
-    const helper = this.#running?.helper;
-    if (helper && helper.waiting > STUCK.answer) helper.giveUp("The detector does not answer any more.");
-    const { source } = this;
     const now = performance.now();
+    // Asleep, the page gets no pulse either, so the next one comes late.
+    if (now - this.#lastPulse > 2 * PULSE) this.#awakeSince = now;
+    this.#lastPulse = now;
+    if (this.#running) {
+      const { helper, milliseconds } = this.#running;
+      const waited = Math.min(helper.waiting, now - this.#awakeSince);
+      if (waited > Math.max(STUCK.answer, STUCK.times * milliseconds)) {
+        helper.giveUp("The detector does not answer any more.");
+      }
+    }
+    const { source } = this;
     if (!(source instanceof YouTubeSource) || !source.playing || !source.canSee || !source.fullyVisible) {
       this.#lastPicture = now;
     } else if (now - this.#lastPicture > STUCK.picture) {

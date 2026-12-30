@@ -95,10 +95,17 @@
         </button>
       {/if}
     {:else if detector && session.hasCard}
-      The model runs on your processor. That worked better than your graphics card when the page tried both. Another
-      program may have been using the card then.
+      The model runs on your processor.
+      {#if session.avoidsCard}
+        With the graphics card it can take so much memory here that the browser closes the page.
+      {:else}
+        That worked better than your graphics card when the page tried both. Another program may have been using the
+        card then.
+      {/if}
       {#if !isSwapping}
-        <button type="button" class="word" onclick={() => session.tryCard()}>Try the graphics card again</button>
+        <button type="button" class="word" onclick={() => session.tryCard()}>
+          {session.avoidsCard ? "Try the graphics card anyway" : "Try the graphics card again"}
+        </button>
       {/if}
     {:else if detector}
       The model runs on your processor, because the page cannot use a graphics card here.

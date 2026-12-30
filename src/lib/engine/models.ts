@@ -1,3 +1,5 @@
+import type { Backend } from "./protocol";
+
 /**
  * Every model file the app can load, pinned to an exact version. `bytes` is checked after the
  * download, so a truncated or replaced file is noticed instead of giving strange answers.
@@ -30,6 +32,10 @@ export const DETECTOR = {
   /** For computers without a usable graphics card. */
   processor: { url: hub(...RF_DETR, "onnx/model_quantized.onnx"), bytes: 28_826_010 },
 } satisfies Record<string, ModelFile>;
+
+/** The file that this way of running the detector needs. */
+export const detectorFile = ({ backend, exact }: { backend: Backend; exact: boolean }): ModelFile =>
+  backend === "processor" ? DETECTOR.processor : exact ? DETECTOR.exact : DETECTOR.quick;
 
 /** The detector looks at a square picture of this many pixels. */
 export const DETECTOR_SIZE = 384;

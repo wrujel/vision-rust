@@ -41,6 +41,18 @@ describe("fetching a model", () => {
     expect(shares).toEqual([1]);
   });
 
+  it("reads the file on an iPhone before iOS 27, where a body cannot be looped over", async () => {
+    const iterator = Object.getOwnPropertyDescriptor(ReadableStream.prototype, Symbol.asyncIterator)!;
+    Reflect.deleteProperty(ReadableStream.prototype, Symbol.asyncIterator);
+    try {
+      const ranges = serve(({ signal }) => answer(200, whole, signal, "ends"));
+      expect(await download(file, () => {})).toEqual(whole);
+      expect(ranges).toHaveLength(1);
+    } finally {
+      Object.defineProperty(ReadableStream.prototype, Symbol.asyncIterator, iterator);
+    }
+  });
+
   it("goes on where it stopped when the line goes dead", async () => {
     const ranges = serve(
       ({ signal }) => answer(200, whole.slice(0, 4), signal, "stalls"),
@@ -109,9 +121,14 @@ describe("fetching a model", () => {
     expect(await isKept(file)).toBe(false);
   });
 
-  it("refuses a file that is larger than announced", async () => {
-    serve(({ signal }) => answer(200, new Uint8Array(12), signal, "ends"));
+  it("refuses a file that is larger than announced, and lets go of the rest", async () => {
+    let isLetGo = false;
+    serve(({ signal }) => {
+      signal!.addEventListener("abort", () => (isLetGo = true));
+      return answer(200, new Uint8Array(12), signal, "stalls");
+    });
     await expect(download(file, () => {})).rejects.toThrow("larger than expected");
+    expect(isLetGo).toBe(true);
   });
 
   it("tells sizes in round megabytes", () => {

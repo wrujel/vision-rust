@@ -2,7 +2,7 @@
 import { findMistake, PHOTO } from "./check";
 import { download } from "./download";
 import { countGraphicsMemory } from "./graphics-memory";
-import { DETECTOR, DETECTOR_SIZE } from "./models";
+import { DETECTOR_SIZE, detectorFile } from "./models";
 import { buildSession, graphicsDevice, loadOrt, type Ort } from "./ort";
 import { forgive, openPort, reasonOf, watchForLoss } from "./port";
 import { GraphicsPreparer } from "./prepare-graphics";
@@ -62,7 +62,7 @@ port.listen(async (message) => {
 });
 
 async function start(backend: Backend, exact: boolean): Promise<void> {
-  const file = backend === "processor" ? DETECTOR.processor : exact ? DETECTOR.exact : DETECTOR.quick;
+  const file = detectorFile({ backend, exact });
   const [ort, photo, model] = await Promise.all([
     loadOrt(backend),
     loadPhoto(),

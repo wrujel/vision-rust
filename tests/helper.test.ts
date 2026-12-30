@@ -1,18 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  avoidsCard,
   candidates,
   chooseDetector,
   hasGraphicsCard,
+  remember,
   startDetector,
   usualTime,
   type Choice,
   type Running,
 } from "../src/lib/engine/choose";
+import { NO_CONNECTION } from "../src/lib/engine/download";
 import { Helper, type Status } from "../src/lib/engine/helper";
+import { DETECTOR } from "../src/lib/engine/models";
 import { Meter, RESTING } from "../src/lib/engine/meter";
 import { forgive } from "../src/lib/engine/port";
 import type { FromDetector, ToDetector } from "../src/lib/engine/protocol";
 import { Sparing } from "../src/lib/engine/sparing";
+import { usePage } from "./page";
 
 class FakeWorker extends EventTarget {
   sent: unknown[] = [];
@@ -234,14 +239,14 @@ describe("choosing a detector", () => {
     return { starter, result };
   };
 
+  const started = ({ starter }: ReturnType<typeof choose>) => starter.mock.calls.map(([choice]) => name(choice));
+
+  let page: ReturnType<typeof usePage>;
   beforeEach(() => {
     stopped.length = 0;
-    const kept = new Map<string, string>();
-    vi.stubGlobal("localStorage", {
-      getItem: (key: string) => kept.get(key) ?? null,
-      setItem: (key: string, value: string) => kept.set(key, value),
-    });
+    page = usePage();
   });
+  afterEach(() => vi.unstubAllGlobals());
 
   it("stops at the first one that is quick enough", async () => {
     const { starter, result } = choose({ graphics: 24, processor: 10 });
@@ -292,6 +297,88 @@ describe("choosing a detector", () => {
     await expect(choose({ graphics: "no", processor: "no memory" }).result).rejects.toThrow("no memory");
   });
 
+  it("does not fetch another one over a dead line, and learns nothing from that", async () => {
+    const attempt = choose({ graphics: NO_CONNECTION, processor: 150 });
+    await expect(attempt.result).rejects.toThrow(NO_CONNECTION);
+    expect(started(attempt)).toEqual(["graphics"]);
+    expect(name(await choose({ graphics: 24, processor: 150 }).result)).toBe("graphics");
+  });
+
+  it("works without a connection when the browser has kept another one, but only for this visit", async () => {
+    vi.stubGlobal("caches", {
+      open: async () => ({ match: async (url: string) => (url === DETECTOR.processor.url ? {} : undefined) }),
+    });
+    expect(name(await choose({ graphics: NO_CONNECTION, processor: 150 }).result)).toBe("processor");
+    const online = choose({ graphics: 24, processor: 150 });
+    await online.result;
+    expect(started(online)).toEqual(["graphics"]);
+  });
+
+  describe("on a phone", () => {
+    beforeEach(() => vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(pointer: coarse)" })));
+
+    it("takes the first one that works, and never holds two", async () => {
+      const visit = choose({ graphics: 400, processor: 150 });
+      expect(name(await visit.result)).toBe("graphics");
+      expect(started(visit)).toEqual(["graphics"]);
+    });
+
+    it("stays with the processor once the graphics card has failed", async () => {
+      expect(name(await choose({ graphics: "wrong answers", processor: 3000 }).result)).toBe("processor");
+      const again = choose({ graphics: 60, processor: 3000 });
+      expect(name(await again.result)).toBe("processor");
+      expect(started(again)).toEqual(["processor"]);
+    });
+  });
+
+  describe("in Safari", () => {
+    const useSafari = (maxTouchPoints: number) =>
+      vi.stubGlobal("navigator", { vendor: "Apple Computer, Inc.", maxTouchPoints });
+
+    it("leaves the graphics card of an iPhone alone until the viewer has tried it", async () => {
+      useSafari(5);
+      const visit = choose({ graphics: 60, processor: 700 });
+      expect(name(await visit.result)).toBe("processor");
+      expect([started(visit), avoidsCard()]).toEqual([["processor"], true]);
+      remember({ backend: "graphics", exact: false });
+      expect(name(await choose({ graphics: 60, processor: 700 }).result)).toBe("graphics");
+      expect(avoidsCard()).toBe(false);
+    });
+
+    it("uses the graphics card of a Mac", async () => {
+      useSafari(0);
+      expect(name(await choose({ graphics: 24, processor: 150 }).result)).toBe("graphics");
+    });
+  });
+
+  describe("after the browser closed the page", () => {
+    it("does not start the same one again, today or on a later visit", async () => {
+      page.noteTrial("graphics");
+      for (let visit = 0; visit < 2; visit++) {
+        const attempt = choose({ graphics: 24, processor: 150 });
+        expect(name(await attempt.result)).toBe("processor");
+        expect(started(attempt)).toEqual(["processor"]);
+        expect(avoidsCard()).toBe(true);
+      }
+    });
+
+    it("starts nothing by itself when that was the last way, only when it is asked again", async () => {
+      page.noteTrial("graphics");
+      await choose({ processor: 150 }).result;
+      page.noteTrial("processor");
+      const reload = choose({ processor: 150 });
+      await expect(reload.result).rejects.toThrow("closed this page");
+      expect(started(reload)).toEqual([]);
+      expect(name(await choose({ processor: 150 }).result)).toBe("processor");
+    });
+
+    it("comes back to the processor when the viewer asks and nothing else works", async () => {
+      page.noteTrial("processor");
+      await expect(choose({ graphics: "no", processor: 150 }).result).rejects.toThrow("no");
+      expect(name(await choose({ graphics: "no", processor: 150 }).result)).toBe("processor");
+    });
+  });
+
   it("tries the exact model first when asked, then the quick one", () => {
     expect(candidates(true, true, {}).map(name)).toEqual(["graphics exact", "graphics", "processor"]);
     expect(candidates(false, true, {}).map(name)).toEqual(["processor"]);
@@ -314,9 +401,11 @@ describe("starting a detector", () => {
   const choice: Choice = { backend: "processor", exact: false };
   let worker: FakeWorker;
 
+  let page: ReturnType<typeof usePage>;
+
   beforeEach(() => {
     worker = new FakeWorker();
-    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+    page = usePage();
     // A constructor that returns an object hands out that one.
     vi.stubGlobal("Worker", function () {
       return worker;
@@ -349,5 +438,23 @@ describe("starting a detector", () => {
     worker.say({ type: "failed", message: "It found nothing in the test photo." });
     await expect(started).rejects.toThrow("found nothing");
     expect(worker.isStopped).toBe(true);
+    expect(page.trial).toBeNull();
+  });
+
+  it("is noted until it has worked for a minute, in case the page does not survive it", async () => {
+    vi.useFakeTimers();
+    const started = startDetector(
+      choice,
+      () => {},
+      () => {},
+    );
+    expect(page.trial).toBe("processor");
+    worker.say({ type: "ready", backend: "processor", card: "", milliseconds: 144 });
+    await started;
+    await vi.advanceTimersByTimeAsync(50_000);
+    expect(page.trial).toBe("processor");
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(page.trial).toBeNull();
+    vi.useRealTimers();
   });
 });
